@@ -134,6 +134,35 @@ def check_vibration_export(run, binary, examples, work, env):
     print("Water optimization: four steps and one final energy. Mode 6: 25 GIF frames and 75 H.264 frames.")
 
 
+def check_wavefunction_exports(run, examples, work):
+    sample = examples / "Orbitals/formaldehyde.molden.input"
+    surface = work / "formaldehyde.ply"
+    run("wavefunction", "surface-esp", sample, "-o", surface)
+    with surface.open(encoding="ascii") as mesh:
+        header = []
+        for line in mesh:
+            if line.strip() == "end_header":
+                break
+            header.append(line.strip())
+        assert "property double esp_Eh_per_e" in header and "element vertex 24054" in header
+        vertices = [next(mesh).split() for _ in range(24054)]
+    low = min(vertices, key=lambda row: float(row[3]))
+    high = max(vertices, key=lambda row: float(row[3]))
+    assert abs(float(low[3]) + .05970727) < 1e-6 and int(low[4]) > int(low[6])
+    assert abs(float(high[3]) - .04571680) < 1e-6 and int(high[6]) > int(high[4])
+
+    cube = work / "electronic-charge.cube"
+    run("wavefunction", "field", "charge-density", sample, "-o", cube)
+    lines = cube.read_text(encoding="ascii").splitlines()
+    assert lines[:2] == ["OrcaView charge-density", "e/bohr^3"]
+    atom_count = int(lines[2].split()[0])
+    density = [float(value) for line in lines[6 + atom_count:] for value in line.split()]
+    assert min(density) < -1 and max(density) <= 0
+    nbo = json.loads(run("wavefunction", "nbo", sample))
+    assert abs(nbo["lewis_electrons"] - 15.89671) < 2e-5
+    print("Verified packaged formaldehyde surface ESP, electronic charge density and natural bond orbitals.")
+
+
 def check(assets, version):
     prefix = "OrcaView-" + version
     manifest = "SHA256UMS.txt"
@@ -165,6 +194,8 @@ def check(assets, version):
                 return result.stdout
 
             assert run("--version").strip() == version
+            if _version_key(version) >= _version_key("0.1.0a85"):
+                check_wavefunction_exports(run, examples, work)
             if _version_key(version) >= _version_key("0.1.0a73"):
                 orbitals = ["OH.molden.input", "water-homo.cube"]
                 if _version_key(version) >= _version_key("0.1.0a76"):

@@ -3,6 +3,8 @@ OrcaView for macOS
 
 Open the disk image in Finder, drag OrcaView.app to Applications and copy Examples to a writable folder. You can then eject the image. Structure editing, input previews, project files and manual index searches work offline. Opening the online ORCA manual or PDF requires an internet connection.
 
+Drag a structure, calculation output, orbital file or saved project from Finder onto the OrcaView window to open it. If you drop several supported files together, choose the one you want to open.
+
 Updates and language extensions
 
 Help → Check for Updates checks the project's GitHub releases. On macOS 0.1.0a56 or later, download an update in the app, save your project, then quit and update to restart from the original location. For an older version, quit the app and use Finder to replace it with the app from the new disk image.
@@ -12,6 +14,10 @@ The app starts in English. To install an optional interface language, extract it
 Orbitals
 
 Open Examples/Orbitals/OH.uno.molden.input to see natural occupations. Select orbital 2, open Orbital decomposition below the list and choose Natural atomic orbitals (NAO). Group by atom and angular momentum to see the oxygen p contribution in the table on the right. OH.unso.molden.input contains signed spin occupations. Opening an original ORCA .uno, .unso or .qro file offers to convert it next to the source.
+
+Open Examples/Orbitals/formaldehyde.molden.input and choose Orbitals > Wavefunction analysis. Calculate ELF or LOL and export a Cube, or choose Natural bond orbitals and select a bond to view it. Use OH.molden.input under Charges and spin to inspect the open-shell spin populations.
+
+For a molecular electrostatic potential map, choose Real-space fields > ESP on electron density surface. Red is negative, white is zero and blue is positive. Set the density isovalue or ESP color limit, then export the colored surface as PLY. Choose Electrostatic potential (ESP), Electronic charge density or a density derivative for a Gaussian Cube.
 
 Workspaces and molecule design
 
@@ -28,6 +34,8 @@ Click +H and then click atoms to add individual bonded hydrogens. Double-click +
 Structure and input examples
 
 Open Examples/water.xyz to see the two O–H bonds. Its initial view looks down +z with x to the right and y up. The point group is C2v. Drag left to rotate, drag right to pan and use the wheel to zoom. The direction controls also accept a numerical rotation angle. Reset restores the centered initial view. On Results, Command-select two coordinate rows to display the interatomic distance in angstroms.
+
+Molecules without a rotation axis open with their backbone across the screen. Planar structures appear face-on. For three-dimensional structures, OrcaView chooses a viewing direction that reduces atom overlap. Reset restores this view after manual rotation.
 
 Change the method or basis set and inspect the ORCA input preview, then export an .inp file. The Input workspace contains tabs for the current input, the summary imported through File, and the message log. Structure-import in the Examples folder contains a 2D ethanol MOL file, a crystal CIF file and a Gaussian input. Opening ethanol builds a 3D starting geometry. The CIF importer can present one finite unit cell.
 

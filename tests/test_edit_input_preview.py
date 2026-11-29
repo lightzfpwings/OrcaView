@@ -1,6 +1,7 @@
 import contextlib
 from dataclasses import replace
 import io
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,10 +13,106 @@ from orcaview.application.session import Session
 from orcaview.cli import main
 from orcaview.core.block_options import BlockOverride
 from orcaview.core.models import Atom, Bond, CalculationSpec, Molecule
-from orcaview.orca.input import render_input
+from orcaview.orca.input import freeze_input, render_input
 
 
 class PreviewTextTests(unittest.TestCase):
+    def test_geometry_presets_set_the_job_and_preserve_explicit_opt_and_block_settings(self):
+        cases = (
+            ("loose opt", "OPT", "LooseOpt", "LooseOpt"),
+            ("normalOPT", "OPT", "NormalOpt", "NormalOpt"),
+            ("SP tIgHtOpT", "OPT", "TightOpt", "TightOpt"),
+            ("very TIGHT opt FREQ", "OPT_FREQ", "VeryTightOpt", "VeryTightOpt Freq"),
+            ("tIgHt Opt\n! Opt Freq", "OPT_FREQ", "Opt TightOpt", "Opt TightOpt Freq"),
+            ("very tightOPT OptTS", "OPT_TS", "VeryTightOpt", "OptTS VeryTightOpt"),
+        )
+        for raw, job, preset, route in cases:
+            with self.subTest(raw=raw):
+                session = Session()
+                text = session.input_text().replace(" SP\n", " " + raw + "\n")
+                text += "%geom Convergence loose TolRMSG 2e-5 end\n# Keep tight opt in this note\n"
+                head = session.document.head
+                normalized = session.apply_input_preview(text)
+                self.assertIs(session.document.head, head)
+                self.assertEqual((session.calculation.job_type, session.calculation.opt_convergence), (job, preset))
+                self.assertIn("! B3LYP def2-SVP " + route + "\n", normalized)
+                self.assertIn("  Convergence loose\n  TolRMSG 2e-05", normalized)
+                self.assertIn("# Keep tight opt in this note\n", normalized)
+                self.assertEqual(freeze_input(head, session.calculation).input_text, normalized)
+                self.assertEqual(Session().apply_input_preview(normalized), normalized)
+        numerical = Session(calculation=CalculationSpec(method="RI-MP2"))
+        result = numerical.apply_input_preview(numerical.input_text().replace("SP\n", "tight OPT NumFreq\n"))
+        self.assertIn(" TightOpt NumFreq\n", result)
+        self.assertEqual(numerical.calculation.job_type, "OPT_FREQ")
+
+    def test_pno_and_scf_spelling_is_contextual_and_invalid_edits_are_atomic(self):
+        session = Session(calculation=CalculationSpec(method="DLPNO-CCSD(T)"))
+        original = session.input_text()
+        for level in ("Loose", "Normal", "Tight"):
+            result = session.apply_input_preview(original + f"!{level.upper()} pNo Very tight ScF")
+            self.assertIn(f" {level}PNO VeryTightSCF SP\n", result)
+            self.assertEqual((session.calculation.pno_preset, session.calculation.scf_convergence),
+                             (level + "PNO", "VeryTightSCF"))
+        committed = session.calculation
+        for text, error in (
+            (original + "! tight pno normalpno", "Conflicting input keywords"),
+            (original + "! tightpno\n! Tight PNO", "Duplicate ! keyword: TightPNO"),
+            (original + "! tight\n! PNO", "Unsupported or conflicting"),
+            (original + "! verytightpno", "verytightpno"),
+            (Session().input_text() + "! tight pno", "B3LYP does not support PNO"),
+            (Session().input_text() + "! looseopt tightOPT", "Conflicting input keywords"),
+            (Session().input_text() + "! tigthopt", "tigthopt"),
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, error):
+                session.apply_input_preview(text)
+            self.assertIs(session.calculation, committed)
+
+    def test_closed_shell_local_mp2_accepts_geometry_and_pno_presets_together(self):
+        session = Session(calculation=CalculationSpec(method="DLPNO-MP2"))
+        original = session.input_text()
+        text = session.apply_input_preview(original.replace("SP\n", "rhf tight opt tight PNO NumFreq\n"))
+        spec = session.calculation
+        self.assertEqual((spec.job_type, spec.opt_convergence, spec.pno_preset), ("OPT_FREQ", "TightOpt", "TightPNO"))
+        self.assertIn("DLPNO-MP2 def2-SVP def2-SVP/C RHF TightPNO TightOpt NumFreq", text)
+        self.assertEqual(Session().apply_input_preview(text), text)
+        radical = replace(session.molecule, charge=1, multiplicity=2)
+        with self.assertRaisesRegex(ValueError, "closed-shell"):
+            render_input(radical, replace(spec, wavefunction="Auto"))
+        with self.assertRaisesRegex(ValueError, "reference wavefunction"):
+            render_input(session.molecule, replace(spec, wavefunction="UHF"))
+        self.assertIn(" UHF TightPNO SP\n", render_input(radical, replace(spec, job_type="SP", opt_convergence="Auto",
+                                                                          wavefunction="UHF")))
+
+    def test_cli_projects_keep_the_native_optimization_keywords_on_reopen(self):
+        with TemporaryDirectory() as tmp:
+            project, output = Path(tmp, "optimized.oview.json"), Path(tmp, "optimized.inp")
+            for preset, emitted in (("very TIGHT opt", "VeryTightOpt"), ("Opt TightOpt", "Opt TightOpt")):
+                self.assertEqual(main(["project", "--new", "water", "--job", "OPT_FREQ", "--opt-convergence", preset,
+                                       "-o", str(project)]), 0)
+                self.assertEqual(json.loads(project.read_text())["schema_version"], 15)
+                loaded = load_project(project)
+                self.assertEqual(loaded.calculation.opt_convergence, emitted)
+                self.assertEqual(main(["preview", str(project), "-o", str(output)]), 0)
+                self.assertEqual(output.read_text(), loaded.input_text())
+                self.assertIn(f" {emitted} Freq\n", loaded.input_text())
+            self.assertEqual(main(["preview", str(project), "--job", "SP", "-o", str(output)]), 0)
+            self.assertIn("! B3LYP def2-SVP SP\n", output.read_text())
+            self.assertEqual(main(["project", "--new", "water", "--job", "OPT", "--set", "geom.Convergence=tight",
+                                   "-o", str(project)]), 0)
+            legacy = json.loads(project.read_text())
+            self.assertEqual(legacy["schema_version"], 5)
+            self.assertNotIn("opt_convergence", legacy["calculation"])
+            self.assertIn("  Convergence tight\n", load_project(project).input_text())
+            self.assertEqual(main(["project", "--new", "water", "--method", "DLPNO-MP2", "--job", "OPT",
+                                   "-o", str(project)]), 0)
+            current = json.loads(project.read_text())
+            self.assertEqual((current["schema_version"], load_project(project).calculation.opt_convergence), (15, "Auto"))
+            current["schema_version"] = 14
+            del current["calculation"]["opt_convergence"]
+            project.write_text(json.dumps(current))
+            with self.assertRaisesRegex(ValueError, "schema 15"):
+                load_project(project)
+
     def test_print_and_autostart_round_trip_from_keywords_blocks_and_cli(self):
         session = Session()
         original = session.input_text()
@@ -171,6 +268,33 @@ class PreviewWidgetTests(unittest.TestCase):
     def tearDown(self):
         with patch.object(self.window, "_guard_discard", return_value=True):
             self.window.close()
+
+    def test_optimization_and_pno_controls_follow_preview_edits_and_job_changes(self):
+        w, editor = self.window, self.editor
+        opt = w.opt_convergence
+        self.assertTrue(w.method_form.isRowVisible(opt))
+        opt.setCurrentIndex(opt.findData("TightOpt"))
+        self.assertIn(" TightOpt\n", editor.toPlainText())
+        editor.setFocus()
+        editor.setPlainText(editor.toPlainText().replace("TightOpt", "Opt very tight opt FREQ"))
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.app.processEvents()
+        self.assertEqual((w.job.currentData(), opt.currentData()), ("OPT_FREQ", "Opt VeryTightOpt"))
+        self.assertIn(" Opt VeryTightOpt Freq\n", editor.toPlainText())
+        w.job.setCurrentIndex(w.job.findData("OPT_TS"))
+        self.assertIn(" OptTS VeryTightOpt\n", editor.toPlainText())
+        w.job.setCurrentIndex(w.job.findData("SP"))
+        self.assertFalse(w.method_form.isRowVisible(opt))
+        self.assertEqual(w.session.calculation.opt_convergence, "Auto")
+        source = Session(calculation=CalculationSpec(method="DLPNO-CCSD(T)")).input_text()
+        editor.setFocus()
+        editor.setPlainText(source + "!TIGHT pno Tight sCf")
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.app.processEvents()
+        self.assertTrue(w.method_form.isRowVisible(w.pno_preset))
+        self.assertEqual((w.pno_preset.currentData(), w.scf_convergence.currentData()), ("TightPNO", "TightSCF"))
+        w.pno_preset.setCurrentIndex(w.pno_preset.findData("LoosePNO"))
+        self.assertIn(" LoosePNO TightSCF SP\n", editor.toPlainText())
 
     def test_input_tab_and_block_controls_agree_on_print_and_autostart(self):
         w, editor = self.window, self.editor

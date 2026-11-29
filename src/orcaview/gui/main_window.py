@@ -26,7 +26,9 @@ from orcaview.i18n import diagnostic_text, tr
 from orcaview.application.project import load_project, save_project
 from orcaview.application.session import Session
 from orcaview.application.structure_import import (
-    OpenedStructure, PeriodicFile, PreparedMolden, open_file_filters, prepare_gbw_open, read_structure_file,
+    orbital_source,
+    OpenedStructure, PeriodicFile, PreparedMolden, open_file_filters, open_file_format, prepare_gbw_open,
+    read_structure_file,
 )
 from orcaview.core.integrals import (
     auxiliary_options, basis_options, grid_options, integral_options, scalar_options,
@@ -34,7 +36,7 @@ from orcaview.core.integrals import (
 from orcaview.core.methods import (
     ACTIVE_SPACE_METHODS, ALL_JOBS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, METHOD_GROUPS,
     METHODS, REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS, canonical_method, dispersion_options, frozen_core_options,
-    pno_options, reference_options,
+    inherited_opt_convergence, opt_convergence_options, pno_options, reference_options,
 )
 from orcaview.core.models import Atom, CalculationSpec, Molecule, SCF_CONVERGENCE
 from orcaview.core.resource_defaults import detect_resources
@@ -43,6 +45,7 @@ from orcaview.gui.appearance_dialog import AppearanceDialog
 from orcaview.gui.block_options import BlockOptionsPanel
 from orcaview.gui.design_panel import DesignPanel
 from orcaview.gui.file_dialogs import document_directory, set_document_directory, suggested_file
+from orcaview.gui.file_drop import WorkspaceFileDrop
 from orcaview.gui.foundation_demo import build_foundation_demo
 from orcaview.gui.foundation_panel import FoundationPanel
 from orcaview.gui.gbw_dialog import GbwOpenDialog
@@ -66,7 +69,6 @@ from orcaview.gui.workspace_columns import WorkspaceColumns
 from orcaview.gui.workspace_transition import WorkspaceTabs, WorkspaceTransition
 from orcaview.io.xyz import parse_xyz
 from orcaview.orca.input import render_input
-from orcaview.orca.orbital_files import ORCA_ORBITAL_SUFFIXES
 from orcaview.results import OrcaImportError
 
 
@@ -227,6 +229,7 @@ class MainWindow(QMainWindow):
             (self.tree_dock, self.inspector_dock, self.bottom_dock),
         )
         self.resizeDocks([self.bottom_dock], [260], Qt.Orientation.Vertical)
+        self.file_drop = WorkspaceFileDrop(self, (self.tree_dock, self.inspector_dock, self.bottom_dock))
 
     def _action(self, title, slot, shortcut=None):
         action = QAction(title, self)
@@ -323,6 +326,7 @@ class MainWindow(QMainWindow):
             button = QPushButton(title)
             button.clicked.connect(slot)
             if slot == self.open_file:
+                button.setToolTip(tr("Open a file or drag it onto the window."))
                 self.open_file_action.enabledChanged.connect(button.setEnabled)
             toolbar.addWidget(button)
         import_button = QPushButton(tr("Import results"))
@@ -424,6 +428,7 @@ class MainWindow(QMainWindow):
             self.method_group.addItem(tr(family), family)
         self.method = QComboBox()
         self.job = QComboBox()
+        self.opt_convergence = QComboBox()
         self.basis = QComboBox()
         self.integral_approximation = QComboBox()
         auxiliary_labels = {"aux_j": tr("Coulomb fitting AuxJ"), "aux_jk": tr("Coulomb/exchange AuxJK"),
@@ -456,7 +461,7 @@ class MainWindow(QMainWindow):
         self.job.currentIndexChanged.connect(self._job_changed)
         self.solvation_model.currentIndexChanged.connect(self._solvation_changed)
         self.solvent.currentIndexChanged.connect(self._settings_changed)
-        for control in (self.reference_functional, self.electron_channel, self.pno_preset, self.dispersion,
+        for control in (self.opt_convergence, self.reference_functional, self.electron_channel, self.pno_preset, self.dispersion,
                         self.integration_grid, self.relativity, self.wavefunction, self.frozen_core,
                         *self.auxiliary_bases.values()):
             control.currentIndexChanged.connect(self._settings_changed)
@@ -468,7 +473,7 @@ class MainWindow(QMainWindow):
         self.cores = self._spin(1, 256, self.default_calculation.cores)
         self.maxcore = self._spin(1, 1048576, self.default_calculation.maxcore_mb)
         for label, control in [(tr("Method family"), self.method_group), (tr("Computational method"), self.method), (tr("Orbital basis set"), self.basis),
-                               (tr("Job type"), self.job)]:
+                               (tr("Job type"), self.job), (tr("Geometry convergence level"), self.opt_convergence)]:
             form.addRow(label, control)
         self.method_hint = QLabel(tr("Numerical frequencies require calculations at multiple displaced geometries. Cost increases with the number of atoms."))
         self.method_hint.setWordWrap(True)
@@ -588,9 +593,15 @@ class MainWindow(QMainWindow):
         self._fill_solvents(self.solvent.currentData())
         self._settings_changed()
 
-    def _set_integral_options(self, spec=None):
+    def _set_job_options(self, spec=None):
         method = self.method.currentText()
         job = self.job.currentData()
+        selected = spec.opt_convergence if spec else self.opt_convergence.currentData()
+        levels = opt_convergence_options(job)
+        selected = inherited_opt_convergence(selected, job)
+        # Offer the manual presets and show a combined spelling when it was typed.
+        self._fill_options(self.opt_convergence, [v for v in levels if " " not in v or v == selected], selected)
+        self.method_form.setRowVisible(self.opt_convergence, len(levels) > 1)
         self._set_auto_option("wavefunction", reference_options(method, job), spec)
         models = solvation_options(method, job)
         selected = spec.solvation_model if spec else self.solvation_model.currentData()
@@ -605,7 +616,7 @@ class MainWindow(QMainWindow):
 
     def _job_changed(self):
         previous = self.integral_approximation.currentText()
-        self._set_integral_options()
+        self._set_job_options()
         if previous != self.integral_approximation.currentText():
             self.statusBar().showMessage(tr("Integral approximation for {job} changed to {approximation}.", job=self.job.currentText(), approximation=self.integral_approximation.currentText()), 7000)
         self._settings_changed()
@@ -638,7 +649,7 @@ class MainWindow(QMainWindow):
             if job_type in preset.job_types:
                 self.job.setCurrentIndex(self.job.findData(job_type))
             self.job.setEnabled(len(preset.job_types) > 1)
-        self._set_integral_options(spec)
+        self._set_job_options(spec)
 
     def _method_group_changed(self):
         self._set_family_methods(self.method_group.currentData())
@@ -776,13 +787,7 @@ class MainWindow(QMainWindow):
             set_document_directory(self, source)
 
     def _set_orbital_source(self, project_path):
-        origin = self.session.document.records()[0][0].provenance
-        parameters = dict(origin.parameters)
-        formats = {"molecular_orbitals": "molden", "cube_fields": "gaussian-cube"}
-        supported = {fmt for key, fmt in formats.items() if key in parameters}
-        if "molden" in supported:
-            supported.add("orca-gbw")
-        source = next((a for a in origin.parents if a.format in supported and a.sha256 and a.path_hint), None)
+        source = orbital_source(self.session)
         self.orbital_panel.set_source(source, self.session.molden_orbitals or self.session.cube_grid, project_path)
 
     def _orbital_availability_changed(self, available, detail):
@@ -1118,6 +1123,7 @@ class MainWindow(QMainWindow):
             excited = method in EXCITED_STATE_METHODS
             spec = CalculationSpec(
                 method=method, basis=self.basis.currentData(), job_type=job_type,
+                opt_convergence=self.opt_convergence.currentData(),
                 cores=self.cores.value(), maxcore_mb=self.maxcore.value(),
                 scf_convergence=self.scf_convergence.currentData(), input_comments=self.session.calculation.input_comments,
                 integral_approximation=self.integral_approximation.currentData() or "Auto",
@@ -1217,17 +1223,23 @@ class MainWindow(QMainWindow):
         if not self.open_file_action.isEnabled():
             return
         filename, _ = QFileDialog.getOpenFileName(self, tr("Open file"), str(document_directory(self)), open_file_filters(tr))
-        if not filename:
+        if filename:
+            self.open_file_path(Path(filename))
+
+    open_xyz = open_file
+
+    def open_file_path(self, path):
+        if not self.open_file_action.isEnabled():
             return
-        path = Path(filename)
         try:
-            if path.name.lower().endswith(".oview.json"):
-                self._open_project_path(filename)
-            elif path.suffix.lower() in (".out", ".log"):
+            fmt = open_file_format(path)
+            if fmt == "orcaview-project":
+                self._open_project_path(str(path))
+            elif fmt == "orca-output":
                 self._start_read(path, read_native_session)
-            elif path.suffix.lower() in ORCA_ORBITAL_SUFFIXES:
+            elif fmt == "orca-gbw":
                 self.open_gbw(path)
-            elif path.suffix.lower() in (".cube", ".cub"):
+            elif fmt == "gaussian-cube":
                 self._read_cancel = Event()
                 self._start_read(path, read_structure_file, None, self._read_cancel)
             elif path.suffix.lower() == ".xyz" and path.stat().st_size <= 64 * 1024:
@@ -1239,8 +1251,6 @@ class MainWindow(QMainWindow):
                 self._start_read(path, read_structure_file)
         except (ValueError, OSError) as exc:
             self._error(exc)
-
-    open_xyz = open_file
 
     def open_gbw(self, path, after_open=None):
         dialog = GbwOpenDialog(path, self)

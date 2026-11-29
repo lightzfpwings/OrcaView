@@ -37,6 +37,59 @@ def _core_count(z, removed):
 
 
 def nao_projection(wave, s, density, cancel=None):
+    # Preserve the PySCF-style decomposition used for individual MO percentages.
+    coefficients, _ = nao_basis(wave, s, density, cancel, refine_rydberg=False)
+    return coefficients.T @ s
+
+
+def _radial_natural(ids, metric, density):
+    radial = []
+    for matrix in (metric, density):
+        shell_blocks = matrix[ids[:, None, :, None], ids[None, :, None, :]]
+        radial.append(shell_blocks.trace(axis1=2, axis2=3) / ids.shape[1])
+    _, inv = _powers(radial[0])
+    eig, vec = np.linalg.eigh(inv @ radial[1] @ inv)
+    return eig[::-1], inv @ vec[:, ::-1]
+
+
+def _orthogonalize(block, s, weights=None):
+    root, inv = _powers(block.T @ s @ block)
+    if weights is not None:
+        u, _, vt = np.linalg.svd(root * weights, full_matrices=False)
+        inv = inv @ (u @ vt)
+    return block @ inv
+
+
+def _rydberg_basis(block, indices, shell_ids, s, covariant, cancel):
+    # Schmidt projection changes both the Rydberg metric and occupations.
+    # Re-naturalize radial blocks before weighting these remaining functions.
+    metric = block.T @ s @ block
+    density = block.T @ covariant @ block
+    offset = {ao: i for i, ao in enumerate(indices)}
+    weights = np.empty(len(indices))
+    for shells in shell_ids.values():
+        _check_cancel(cancel)
+        ids = np.array([[offset[k] for k in row] for row in shells if row[0] in offset])
+        if not len(ids):
+            continue
+        occ, transform = _radial_natural(ids, metric, density)
+        for m in ids.T:
+            block[:, m] = block[:, m] @ transform
+            weights[m] = occ
+    significant = weights > 1e-4
+    result = np.empty_like(block)
+    if significant.any():
+        result[:, significant] = _orthogonalize(block[:, significant], s, weights[significant])
+    if not significant.all():
+        occupied = result[:, significant]
+        rest = block[:, ~significant]
+        rest -= occupied @ (occupied.T @ s @ rest)
+        result[:, ~significant] = _orthogonalize(rest, s)
+    return result
+
+
+def nao_basis(wave, s, density, cancel=None, *, refine_rydberg=True):
+    """Return S-orthonormal AO coefficients and the indices of explicit core NAOs."""
     if wave.core_electrons is None:
         raise ValueError("NAO decomposition requires known effective nuclear charges.")
     shell_ids = defaultdict(list)
@@ -55,13 +108,7 @@ def nao_projection(wave, s, density, cancel=None):
     for (atom, l), shells in shell_ids.items():
         _check_cancel(cancel)
         ids = np.array(shells)
-        radial = []
-        for matrix in (s, covariant):
-            blocks = matrix[ids[:, None, :, None], ids[None, :, None, :]]
-            radial.append(blocks.trace(axis1=2, axis2=3)/ids.shape[1])
-        _, inv = _powers(radial[0])
-        eig, vec = np.linalg.eigh(inv @ radial[1] @ inv)
-        transform = inv @ vec[:, ::-1]
+        occ, transform = _radial_natural(ids, s, covariant)
         for m in ids.T:
             pre[np.ix_(m, m)] = transform
         z = ATOMIC_NUMBERS[wave.molecule.atoms[atom].element]
@@ -70,12 +117,12 @@ def nao_projection(wave, s, density, cancel=None):
         removed = _core_count(z, wave.core_electrons[atom] if wave.core_electrons else 0)
         core, valence = reference[z]
         for n, row in enumerate(ids):
-            occupations[row] = eig[-1-n]
+            occupations[row] = occ[n]
             rank = n + (int(removed[2*l]) if l < 4 else 0)
             group = 2
             if l < 4 and rank < int(core[2*l]):
                 group = 0
-            elif l < 4 and rank < int(valence[2*l]) and eig[-1-n] > 1e-10:
+            elif l < 4 and rank < int(valence[2*l]) and occ[n] > 1e-10:
                 group = 1
             groups[group].extend(row)
     # Orthogonalize core, then occupancy-weighted valence, then the residual space.
@@ -90,13 +137,12 @@ def nao_projection(wave, s, density, cancel=None):
         if earlier:
             q = orbitals[:, earlier]
             block -= q @ (q.T @ s @ block)
-        root, inv = _powers(block.T @ s @ block)
-        if group == 1:
-            u, _, vt = np.linalg.svd(root*occupations[indices], full_matrices=False)
-            inv = inv @ (u @ vt)
-        orbitals[:, indices] = block @ inv
+        if refine_rydberg and group == 2:
+            orbitals[:, indices] = _rydberg_basis(block, indices, shell_ids, s, covariant, cancel)
+        else:
+            orbitals[:, indices] = _orthogonalize(block, s, occupations[indices] if group == 1 else None)
         earlier.extend(indices)
     projection = orbitals.T @ s
     if not np.allclose(projection @ orbitals, np.eye(len(s)), atol=2e-6, rtol=0):
         raise ValueError("The natural atomic orbitals could not be orthonormalized.")
-    return projection
+    return orbitals, tuple(groups[0])

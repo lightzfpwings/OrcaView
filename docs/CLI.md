@@ -1,6 +1,6 @@
 # OrcaView 命令行与批处理
 
-以下命令适用于 OrcaView 0.1.0a80。在仓库的虚拟环境中使用 `orcaview`，Linux 便携包使用解压目录中的 `./OrcaView`，macOS 应用使用 `/path/to/OrcaView.app/Contents/MacOS/OrcaView`，Windows 便携包使用 `OrcaView.exe`。运行 `orcaview --help` 查看入口，子命令均支持 `--help`。
+以下命令适用于 OrcaView 0.1.0a81。在仓库的虚拟环境中使用 `orcaview`，Linux 便携包使用解压目录中的 `./OrcaView`，macOS 应用使用 `/path/to/OrcaView.app/Contents/MacOS/OrcaView`，Windows 便携包使用 `OrcaView.exe`。运行 `orcaview --help` 查看入口，子命令均支持 `--help`。
 
 ## 新任务的核数和内存
 
@@ -27,6 +27,7 @@
 | 保留历史和结果，另存项目或导出当前 XYZ | `project PROJECT -o COPY.oview.json`、`project PROJECT -o geometry.xyz` |
 | 按原项目规则迁移 schema 1 | `migrate OLD.oview.json NEW.oview.json` |
 | 更新计算设置、基组、电子态和 ORCA 输入块 | `project PROJECT --job OPT --cores 4 --set scf.MaxIter=250 -o opt.oview.json` |
+| 生成闭壳层 DLPNO-MP2 优化输入 | `preview water.xyz --method DLPNO-MP2 --job OPT --opt-convergence TightOpt --pno-preset TightPNO` |
 | 预览或导出计算输入 | `preview opt.oview.json -o job.inp`，省略 `-o` 则写标准输出 |
 | 应用编辑过的输入并规范化 | `preview water.xyz --edit-input edited.inp -o normalized.inp` |
 | 将同一份编辑保存为项目 | `project water.xyz --edit-input edited.inp -o edited.oview.json` |
@@ -77,3 +78,29 @@ done
 ## 后续开发约定
 
 新增桌面操作或设置时，同时提供命令行入口，复用同一套数据、校验、默认值和绘图实现。回归测试应分别覆盖纯数据操作、无桌面时跳过交互显示，以及通过实际离屏后端生成文件。
+
+## 波函数分析
+
+`wavefunction` 读取 Molden、支持的 ORCA 轨道二进制文件以及关联原始波函数的 OrcaView 项目。命令行需要 NumPy。桌面包已内置计算内核。
+
+```sh
+orcaview wavefunction field elf examples/orbitals/formaldehyde.molden.input --spacing 0.20 --padding 2 -o elf.cube
+orcaview wavefunction field lol examples/orbitals/formaldehyde.molden.input -o lol.cube
+orcaview wavefunction field spin-density examples/orbitals/OH.molden.input -o oh-spin.cube
+orcaview wavefunction populations examples/orbitals/OH.molden.input --method lowdin --format csv -o hydroxyl.csv
+orcaview wavefunction nbo examples/orbitals/formaldehyde.molden.input --threshold 0.95 -o formaldehyde-nbo.json
+```
+
+`field` 也接受 `density`，网格间距与外延以 Å 计。原子布居方法还包括 `mulliken` 和 `npa`。原子编号从 1 开始，自旋布居为 α 与 β 电子数之差。NBO 的阈值表示该自旋通道满占据的比例。完整正则轨道能量可用于估算供受体 E(2)。[计算方法、输入要求与甲醛数值对照](ORBITALS.md#wavefunction-analysis)
+
+
+### 表面静电势与电荷密度
+
+```sh
+orcaview wavefunction surface-esp examples/orbitals/formaldehyde.molden.input --isovalue 0.001 --color-limit 0.05 -o formaldehyde-esp.ply
+orcaview wavefunction field esp examples/orbitals/formaldehyde.molden.input -o potential.cube
+orcaview wavefunction field charge-density examples/orbitals/formaldehyde.molden.input -o electronic-charge.cube
+orcaview wavefunction field density-laplacian examples/orbitals/OH.molden.input -o laplacian.cube
+```
+
+`surface-esp` 用电子密度等值面确定形状，并在每个顶点计算静电势。PLY 保存实际电势和显示用的 RGB 值。默认负值为红、零为白、正值为蓝，色标范围为 ±0.05 Eh/e。`field` 还支持 `density-gradient`、`alpha-density` 和 `beta-density`。电子密度为正的电子数密度，电子电荷密度为 −eρ。原子核作为点电荷计入静电势。[计算方法与数值对照](ORBITALS.md#electrostatic-potential-and-charge-density)

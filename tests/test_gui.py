@@ -295,7 +295,7 @@ class GuiTests(unittest.TestCase):
         self.assertIs(window.session.document.head, original)
         self.assertEqual(window.input_preview.toPlainText(), preview)
 
-    def test_linear_and_asymmetric_molecules_load_from_positive_z(self):
+    def test_linear_molecule_loads_along_its_axis_and_asymmetric_one_separates_atoms(self):
         from orcaview.io.xyz import parse_xyz
 
         viewport = self.window.viewport
@@ -308,7 +308,33 @@ class GuiTests(unittest.TestCase):
         asymmetric = parse_xyz("4\nC1\nC 0 0 0\nH 1.1 0 0\nF 0 1.5 0\nCl .1 .2 2.0\n")
         viewport.set_molecule(asymmetric)
         self.assertIsNone(viewport.principal_axis.direction)
-        self.assertEqual(viewport.transform(1, 2, 3), (1, 2, 3))
+        projected = [viewport.transform(a.x, a.y, a.z)[:2] for a in asymmetric.atoms]
+        self.assertGreater(min(math.dist(p, q) for i, p in enumerate(projected) for q in projected[:i]), .65)
+
+    def test_loaded_edge_on_molecule_opens_face_on_and_resets_to_that_view(self):
+        window = self.window
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "formyl-fluoride.xyz"
+            path.write_text("4\nHCOF in the YZ plane\nC 0 0 0\nO 0 0 1.18\nF 0 1.12 -.68\nH 0 -.94 -.58\n")
+            window.open_file_path(path)
+        atoms = window.session.document.head.molecule.atoms
+        self.assertTrue(all(a.x == 0. for a in atoms))
+        saved_input = window.input_preview.toPlainText()
+        for page, view in ((window.input_page, window.viewport), (window.design_panel, window.design_panel.viewport),
+                           (window.foundation_panel, window.foundation_panel.viewport)):
+            window.workspace_tabs.setCurrentWidget(page)
+            self.app.processEvents()
+            self.assertIn("Cs", view.symmetry_label)
+            displayed = [view.transform(a.x, a.y, a.z) for a in atoms]
+            self.assertLess(max(abs(p[2]) for p in displayed), 1e-8)
+            self.assertAlmostEqual(math.dist(displayed[0][:2], displayed[1][:2]), 1.18)
+            view.rotate_view("x", 30)
+            self.assertNotEqual([view.transform(a.x, a.y, a.z) for a in atoms], displayed)
+            window._fit_active_view()
+            self.assertEqual([view.transform(a.x, a.y, a.z) for a in atoms], displayed)
+        self.assertEqual(window.session.document.head.molecule.atoms, atoms)
+        self.assertEqual(window.input_preview.toPlainText(), saved_input)
+        self.assertIn("1.18000000", saved_input)
 
     def test_job_change_updates_native_preview(self):
         document = self.window.session.document

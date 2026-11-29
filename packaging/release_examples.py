@@ -24,7 +24,7 @@ def install_examples(root: Path, destination: Path):
     }
     for name in ("water.gjf", "ethanol-2d.mol", "crystal.cif"):
         files[f"Structure-import/{name}"] = examples / "structure_import" / name
-    for molecule in ("water", "OH"):
+    for molecule in ("water", "OH", "formaldehyde"):
         for suffix in (".inp", ".molden.input"):
             name = molecule + suffix
             files[f"Orbitals/{name}"] = examples / "orbitals" / name

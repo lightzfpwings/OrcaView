@@ -18,6 +18,27 @@ from .elements import ATOMIC_NUMBERS
 ORDINARY_JOBS = ("SP", "OPT", "FREQ", "OPT_FREQ")
 PATH_JOBS = ("OPT_TS", "IRC")
 ALL_JOBS = ORDINARY_JOBS + PATH_JOBS
+# ORCA 6.1, Tables 4.1/4.2 (optimization) and §§3.9/3.10 (local correlation).
+OPT_CONVERGENCE = ("LooseOpt", "NormalOpt", "TightOpt", "VeryTightOpt")
+PNO_PRESETS = ("LoosePNO", "NormalPNO", "TightPNO")
+
+
+def opt_convergence_options(job):
+    if job in ("OPT", "OPT_FREQ"):
+        # In ORCA 6.1.1 an explicit Opt alongside TightOpt changes the default
+        # SCF thresholds compared with TightOpt alone. Preserve both spellings.
+        return ("Auto", *OPT_CONVERGENCE, *("Opt " + level for level in OPT_CONVERGENCE))
+    if job == "OPT_TS":
+        return ("Auto", *OPT_CONVERGENCE)
+    return ("Auto",)
+
+
+def inherited_opt_convergence(preset, job):
+    choices = opt_convergence_options(job)
+    if preset in choices:
+        return preset
+    level = (preset or "").removeprefix("Opt ")
+    return level if level in choices else "Auto"
 
 
 @dataclass(frozen=True)
@@ -36,10 +57,12 @@ class MethodPreset:
     def allows_initial_gbw(self) -> bool:
         return self.basis_mode != "semiempirical"
 
-    def validate_system(self, molecule) -> None:
+    def validate_system(self, molecule, job="SP") -> None:
         check_extrapolation_basis(self.name, molecule)
         if self.name in RI_CANONICAL_CC and molecule.multiplicity != 1:
             raise ValueError(f"MDCI RI integrals in {self.name} require a closed-shell singlet reference")
+        if self.name == "DLPNO-MP2" and job != "SP" and molecule.multiplicity != 1:
+            raise ValueError("DLPNO-MP2 gradients require a restricted closed-shell singlet")
         upper_bound = METHOD_MAX_Z.get(self.name)
         elements = METHOD_ELEMENTS.get(self.name)
         for symbol in dict.fromkeys(atom.element for atom in molecule.atoms):
@@ -47,17 +70,20 @@ class MethodPreset:
                     or (elements is not None and symbol not in elements)):
                 raise ValueError(f"The current basis or parameters for {self.name} do not cover {symbol}")
 
-    def keywords(self, basis_keywords, job: str, method_keywords: str, *, numerical_frequency=False) -> str:
+    def keywords(self, basis_keywords, job: str, method_keywords: str, *, numerical_frequency=False,
+                 opt_convergence="Auto") -> str:
         words = [method_keywords] if method_keywords else []
         words.extend(basis_keywords)
         if job == "SP":
             words.append("SP")
         if job == "OPT_TS":
             words.append("OptTS")
+            if opt_convergence != "Auto":
+                words.append(opt_convergence)
         if job == "IRC":
             words.append("IRC")
         if job in ("OPT", "OPT_FREQ"):
-            words.append("Opt")
+            words.append("Opt" if opt_convergence == "Auto" else opt_convergence)
         if job in ("FREQ", "OPT_FREQ"):
             words.append("NumFreq" if self.uses_numerical_frequencies or numerical_frequency else "Freq")
         return " ".join(words)
@@ -111,11 +137,13 @@ _CLI_NAMES["tddft"] = "TD-DFT"
 
 def pno_options(name):
     if name in DLPNO_DOUBLE_HYBRIDS or ("DLPNO" in name and any(tag in name for tag in ("MP2", "CCSD"))):
-        return ("Auto", "LoosePNO", "NormalPNO", "TightPNO")
+        return ("Auto", *PNO_PRESETS)
     return ("Auto",)
 
 
 def reference_options(name, job=None):
+    if name == "DLPNO-MP2":
+        return ("Auto", "RHF", "UHF") if job in (None, "SP") else ("Auto", "RHF")
     choices = _reference_methods(name)
     if job not in (None, "SP"):
         return tuple(choice for choice in choices if choice not in ("ROHF", "ROKS"))

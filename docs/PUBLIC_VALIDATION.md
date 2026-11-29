@@ -1,5 +1,11 @@
 # OrcaView release validation
 
+## 0.1.0a85
+
+ORCA 6.1.1 `orca_vpot` evaluated the electrostatic potential at every vertex of the 0.001 e/bohr³ electron density surfaces for formaldehyde (RHF/SVP) and OH (UHF/def2-SVP). The maximum absolute difference across all 40,564 vertices was below 1.5 × 10⁻¹¹ Eh/e. The Apple Silicon package reproduced the formaldehyde surface from both GBW and Molden input. The exported PLY includes the potential and RGB color at each vertex. [Field definitions and reference calculations](ORBITALS.md#electrostatic-potential-and-charge-density) · [Numerical regression tests](../tests/test_electrostatic_fields.py)
+
+The independent one- and two-center natural bond orbital analysis reproduced the published formaldehyde Lewis occupation (15.89671 e) and oxygen lone-pair donation into the two C–H antibonds (26.11 kcal/mol each). Open-shell tests also compare Mulliken and Löwdin spin populations for OH with ORCA output. [Natural bond orbital kernel](ORBITALS.md#natural-bond-orbital-kernel) · [Wavefunction tests](../tests/test_wavefunction_analysis.py)
+
 ## 0.1.0a80
 
 The Windows launcher embeds ten sizes of the OrcaView icon, from 16 to 256 pixels. The Windows package check asks the Shell to extract each size and compares its pixels with the corresponding icon file. It also reads the display name from the launcher's string resource. [Package checks](../packaging/check_release_extensions.py)

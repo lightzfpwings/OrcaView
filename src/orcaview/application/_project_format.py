@@ -4,7 +4,7 @@ from dataclasses import asdict, fields
 
 from orcaview import (ADVANCED_PROJECT_SCHEMA_VERSION, BLOCK_PROJECT_SCHEMA_VERSION, BOND_STYLE_PROJECT_SCHEMA_VERSION,
                       EMPTY_DRAFT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION,
-                      INPUT_TEXT_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION,
+                      INPUT_TEXT_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
                       SKETCH_PROJECT_SCHEMA_VERSION, SOLVATION_PROJECT_SCHEMA_VERSION,
                       STATE_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION)
 from orcaview.core.block_options import BlockOverride
@@ -70,9 +70,16 @@ def has_calculation_parameters(spec):
     return any(getattr(spec, key) is not None for key in _PARAMETER_FIELDS)
 
 
+def needs_optimization_schema(spec):
+    return (spec.opt_convergence != "Auto" or
+            (spec.method == "DLPNO-MP2" and (spec.job_type != "SP" or spec.wavefunction != "Auto")))
+
+
 def _calculation_fields(version):
     if version >= SOLVATION_PROJECT_SCHEMA_VERSION:
         extra = ("scf_convergence", "input_comments") if version >= INPUT_TEXT_PROJECT_SCHEMA_VERSION else ()
+        if version >= OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION:
+            extra += ("opt_convergence",)
         return _BASE_CALCULATION_FIELDS + _PARAMETER_FIELDS + _ADVANCED_FIELDS + ("solvation_model", "solvent") + extra
     if version >= ADVANCED_PROJECT_SCHEMA_VERSION:
         return _BASE_CALCULATION_FIELDS + _PARAMETER_FIELDS + _ADVANCED_FIELDS
@@ -100,6 +107,8 @@ def read_calculation(record, version):
         data = check_fields(record, keys, "Calculation settings")
     spec = CalculationSpec(**data)
     spec.validate()
+    if version < OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION and needs_optimization_schema(spec):
+        raise ValueError("These optimization or DLPNO-MP2 reference settings require project schema 15")
     if version < SOLVATION_PROJECT_SCHEMA_VERSION and spec.job_type in PATH_JOBS:
         raise ValueError("Reaction path jobs require schema 6")
     if version < ADVANCED_PROJECT_SCHEMA_VERSION and has_advanced_settings(spec):

@@ -5,9 +5,17 @@ from dataclasses import fields, replace
 
 from orcaview.core.block_options import BlockOverride, available_options, parse_option_value
 from orcaview.core.integrals import basis_options
-from orcaview.core.methods import ALL_JOBS, EXCITED_STATE_METHODS, METHODS, REFERENCE_FUNCTIONAL_METHODS, canonical_method
-from orcaview.core.models import CalculationSpec
+from orcaview.core.methods import (
+    ALL_JOBS, EXCITED_STATE_METHODS, METHODS, PNO_PRESETS, REFERENCE_FUNCTIONAL_METHODS, canonical_method,
+    inherited_opt_convergence, opt_convergence_options,
+)
+from orcaview.core.models import CalculationSpec, SCF_CONVERGENCE
 from orcaview.core.solvation import MODELS
+
+
+def _preset_spelling(choices):
+    names = {"".join(name.split()).casefold(): name for name in choices}
+    return lambda value: names.get("".join(value.split()).casefold(), value)
 
 
 def block_options(spec, arguments):
@@ -28,7 +36,10 @@ def approximation_flags(parser, *, inherit=False):
     default = argparse.SUPPRESS if inherit else "Auto"
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="BLOCK.KEY=VALUE",
                         help="Set an input parameter; repeat for additional fields")
-    for name in ("pno-preset", "dispersion", "relativity", "wavefunction", "frozen-core"):
+    parser.add_argument("--pno-preset", type=_preset_spelling(("Auto", *PNO_PRESETS)), default=default)
+    parser.add_argument("--opt-convergence", type=_preset_spelling(opt_convergence_options("OPT")), default=default,
+                        help="Geometry optimization preset: LooseOpt, NormalOpt, TightOpt or VeryTightOpt")
+    for name in ("dispersion", "relativity", "wavefunction", "frozen-core"):
         parser.add_argument("--" + name, default=default)
     parser.add_argument("--grid", "--integration-grid", dest="integration_grid" if inherit else "grid", default=default)
     parser.add_argument("--solvation", dest="solvation_model" if inherit else "solvation", choices=("Gas", *MODELS),
@@ -44,7 +55,7 @@ def calculation_flags(parser):
     parser.add_argument("--ri", "--integral-approximation", dest="integral_approximation", default=argparse.SUPPRESS)
     for name in ("aux-j", "aux-jk", "aux-c", "cabs", "reference-functional"):
         parser.add_argument("--" + name, default=argparse.SUPPRESS)
-    parser.add_argument("--scf-convergence", default=argparse.SUPPRESS)
+    parser.add_argument("--scf-convergence", type=_preset_spelling(("Auto", *SCF_CONVERGENCE)), default=argparse.SUPPRESS)
     parser.add_argument("--electron-channel", choices=("alpha", "beta"), default=argparse.SUPPRESS)
     for name in ("active-electrons", "active-orbitals", "nroots", "charge", "multiplicity"):
         parser.add_argument("--" + name, type=int, default=argparse.SUPPRESS)
@@ -80,6 +91,8 @@ def configure(session, args):
         changes["reference_functional"] = "B3LYP"
     if changes.get("solvation_model") == "Gas":
         changes.setdefault("solvent", None)
+    if "job_type" in changes and "opt_convergence" not in changes:
+        changes["opt_convergence"] = inherited_opt_convergence(spec.opt_convergence, changes["job_type"])
     spec = replace(spec, **changes)
     if args.clear_blocks:
         spec = replace(spec, block_options=())

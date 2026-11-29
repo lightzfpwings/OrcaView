@@ -7,6 +7,7 @@ import struct
 from PySide6.QtGui import QImage
 
 from .orbital_raster import phase_indices
+from orcaview.results.field_catalog import ESP_BLUE, ESP_RED
 
 
 _LOG = logging.getLogger(__name__)
@@ -20,16 +21,22 @@ struct Vertex {
     @builtin(position) position: vec4f,
     @location(0) normal: vec3f,
     @location(1) color: vec3f,
+    @location(2) potential: f32,
 };
 @vertex fn vs(@location(0) position: vec3f, @location(1) normal: vec3f,
-              @builtin(instance_index) phase: u32) -> Vertex {
+              @location(2) potential: f32, @builtin(instance_index) phase: u32) -> Vertex {
     let p = vec4f(position, 1.0);
     return Vertex(vec4f(dot(p, scene.x), dot(p, scene.y), dot(p, scene.z), 1.0),
-                  normal, select(scene.negative.rgb, scene.positive.rgb, phase == 0u));
+                  normal, select(scene.negative.rgb, scene.positive.rgb, phase == 0u), potential);
 }
 @fragment fn fs(v: Vertex) -> @location(0) vec4f {
     let t = clamp(dot(normalize(v.normal), scene.light.xyz), 0.0, 1.0);
-    let rgb = min(vec3f(1.0), v.color*(0.52 + 0.48*t) + vec3f(42.0/255.0*t*t));
+    var base = v.color;
+    if scene.light.w > 0.0 {
+        let endpoint = select(scene.negative.rgb, scene.positive.rgb, v.potential >= 0.0);
+        base = mix(vec3f(1.0), endpoint, min(abs(v.potential)*scene.light.w, 1.0));
+    }
+    let rgb = min(vec3f(1.0), base*(0.52 + 0.48*t) + vec3f(42.0/255.0*t*t));
     return vec4f(rgb*0.8, 0.8);
 }
 
@@ -98,9 +105,10 @@ class OrbitalGpu:
         self.pipeline = device.create_render_pipeline(
             layout="auto",
             vertex={"module": shader, "entry_point": "vs", "buffers": [{
-                "array_stride": 24,
+                "array_stride": 28,
                 "attributes": [{"format": "float32x3", "offset": 0, "shader_location": 0},
-                               {"format": "float32x3", "offset": 12, "shader_location": 1}]}]},
+                               {"format": "float32x3", "offset": 12, "shader_location": 1},
+                               {"format": "float32", "offset": 24, "shader_location": 2}]}]},
             primitive={"topology": "triangle-list", "front_face": "ccw", "cull_mode": "back"},
             depth_stencil={"format": "depth24plus", "depth_write_enabled": True, "depth_compare": "less-equal"},
             multisample={"count": 4},
@@ -148,9 +156,10 @@ class OrbitalGpu:
         import numpy as np
 
         self.clear_mesh()
-        vertices = np.empty((len(mesh.vertices), 6), dtype=np.float32)
+        vertices = np.empty((len(mesh.vertices), 7), dtype=np.float32)
         vertices[:, :3] = np.asarray(mesh.vertices) - center
-        vertices[:, 3:] = mesh.normals
+        vertices[:, 3:6] = mesh.normals
+        vertices[:, 6] = mesh.potential if mesh.potential else 0.
         phases = phase_indices(mesh)
         self.positive_count = len(phases[1])
         self.negative_count = len(phases[-1])
@@ -185,9 +194,14 @@ class OrbitalGpu:
             scene.extend(factor*r for r in row)
             scene.append(shift+factor*sum(r*s for r, s in zip(row, origin)))
         scene.extend((-.35*a+.46*b+.81*c) for a, b, c in axes)
-        scene.append(0.)
-        scene.extend(colors[1])
-        scene.extend(colors[-1])
+        scene.append(1. / mesh.color_limit if mesh.potential else 0.)
+        if mesh.potential:
+            for rgb in (ESP_BLUE, ESP_RED):
+                scene.extend(c / 255 for c in rgb)
+                scene.append(1.)
+        else:
+            scene.extend(colors[1])
+            scene.extend(colors[-1])
         scene.extend((2/width, -2/height, -.48/(scale*max(radius, 1e-8)), 0.))
         queue = self.device.queue
         queue.write_buffer(self.uniform, 0, struct.pack("<28f", *scene))

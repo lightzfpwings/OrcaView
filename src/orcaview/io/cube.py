@@ -11,6 +11,7 @@ from orcaview.core.models import Molecule
 from orcaview.core.units import BOHR_IN_ANGSTROM
 from orcaview.core.volume_grid import VolumeGrid
 from orcaview.io._quantum_geometry import atom
+from orcaview.results.field_catalog import FIELD_SPECS
 
 
 _FORTRAN = bytes.maketrans(b"Dd", b"Ee")
@@ -39,6 +40,12 @@ class CubeData:
     fields: tuple
     comments: tuple
     source_unit: str
+
+    @property
+    def field_spec(self):
+        if len(self.fields) == 1 and self.comments and self.comments[0].startswith("OrcaView "):
+            return FIELD_SPECS.get(self.comments[0][len("OrcaView "):])
+        return None
 
 
 def _header(stream, lengths):

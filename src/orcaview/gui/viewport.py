@@ -13,6 +13,7 @@ from orcaview.core.point_group import geometric_symmetry
 from orcaview.core.symmetry import DEFAULT_TOLERANCE, rotation_axis_angle
 from orcaview.gui.bond_drawing import aromatic_ring_paths, bond_half_width, draw_bond, ring_center
 from orcaview.gui.design_picking import MoleculeEditView, distance_to_segment, polymer_wheel_zoom
+from orcaview.gui.view_orientation import CARTESIAN_AXES, molecular_view
 from orcaview.i18n import tr
 
 
@@ -24,7 +25,6 @@ _STICK = QColor("#829093")
 _MUTED = QColor("#70635F")
 _FALLBACK_ATOM = QColor("#aa88bb")
 _STICK_RADIUS = 0.13
-_INPUT_FRAME = ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
 
 
 def _atom_colors(settings, overrides):
@@ -42,9 +42,9 @@ def _atom_colors(settings, overrides):
 def _principal_frame(direction):
     """Rows of a right-handed basis, expressed in the input coordinate system."""
     if direction is None:
-        return _INPUT_FRAME
+        return CARTESIAN_AXES
     # Keep the input x direction as far as the new z direction allows.
-    reference = _INPUT_FRAME[0] if abs(direction[0]) < 0.95 else _INPUT_FRAME[1]
+    reference = CARTESIAN_AXES[0] if abs(direction[0]) < 0.95 else CARTESIAN_AXES[1]
     component = sum(a * b for a, b in zip(reference, direction))
     projected = tuple(a - component * b for a, b in zip(reference, direction))
     length = math.hypot(*projected)
@@ -95,7 +95,7 @@ class MoleculeViewport(MoleculeEditView):
         self._center_distances = ()
         self._center = (0., 0., 0.)
         self._fit_radius = 1.2
-        self._frame = _INPUT_FRAME
+        self._frame = CARTESIAN_AXES
         self._point_group_label = ""
         self.symmetry_label = ""
         self.principal_axis = None
@@ -175,7 +175,7 @@ class MoleculeViewport(MoleculeEditView):
             self._center = (0., 0., 0.)
             self._fit_radius = 1.2
             self.principal_axis = None
-            self._frame = _INPUT_FRAME
+            self._frame = CARTESIAN_AXES
             self._point_group_label = self.symmetry_label = ""
             self.setAccessibleDescription("")
             self.setToolTip("")
@@ -201,7 +201,7 @@ class MoleculeViewport(MoleculeEditView):
         self._update_atom_radii()
         self._local_positions = tuple(_in_frame(frame, *point) for point in centered)
         if self.principal_axis.direction is None:
-            alignment = tr("Use input coordinate axes")
+            alignment = tr("Automatic view from molecular shape") if any(self._center_distances) else tr("Use input coordinate axes")
         else:
             order = "∞" if math.isinf(self.principal_axis.order) else str(self.principal_axis.order)
             alignment = tr("C{order} principal axis ∥ z", order=order)
@@ -224,8 +224,11 @@ class MoleculeViewport(MoleculeEditView):
         self.selection_changed.emit([])
 
     def fit(self):
-        # Look from local +z at the origin. Screen y is inverted at projection.
-        self._camera = _INPUT_FRAME
+        # With a proper rotation axis the local +z view looks down that axis.
+        # Otherwise rotate the camera so the triad still describes the input axes.
+        self._camera = (molecular_view(self.molecule.atoms, self.bonds)
+                        if self.principal_axis is not None and self.principal_axis.direction is None
+                        else CARTESIAN_AXES)
         self.yaw = self.pitch = 0.0
         self.zoom = 1.0
         self._pan = QPointF()
@@ -241,10 +244,16 @@ class MoleculeViewport(MoleculeEditView):
         # The axis triad is already in the local frame. Apply only the camera to it.
         return _orbit(*_in_frame(self._camera, x, y, z), self.yaw, self.pitch)
 
+    def copy_orientation_from(self, other):
+        """Carry a molecular viewing direction across viewports with different local frames."""
+        self._camera = tuple(zip(*(other.transform(*axis) for axis in self._frame)))
+        self.yaw = self.pitch = 0.
+        self.update()
+
     def _commit_orbit(self):
         # The next gesture starts in screen coordinates from the displayed orientation.
         if self.yaw or self.pitch:
-            self._camera = tuple(zip(*(self.camera_transform(*axis) for axis in _INPUT_FRAME)))
+            self._camera = tuple(zip(*(self.camera_transform(*axis) for axis in CARTESIAN_AXES)))
             self.yaw = self.pitch = 0.0
 
     def rotate_view(self, axis, degrees):
@@ -293,7 +302,7 @@ class MoleculeViewport(MoleculeEditView):
         y = (self.height() / 2 + self._pan.y() - point.y()) / scale
         z = self._projected[self.selected[-1]][2] if self.selected else 0.
         return tuple(center + sum(a * b for a, b in zip(self.transform(*axis), (x, y, z)))
-                     for center, axis in zip(self._center, _INPUT_FRAME))
+                     for center, axis in zip(self._center, CARTESIAN_AXES))
 
     def has_exportable_structure(self):
         return self.molecule is not None and bool(self.molecule.atoms)
@@ -514,7 +523,7 @@ class MoleculeViewport(MoleculeEditView):
     def _draw_axes(self, painter):
         # Rotate axis labels with the camera to keep orientations unambiguous.
         origin = QPointF(self.width() - 48, self.height() - 52)
-        axes = zip(_INPUT_FRAME, "xyz", ("#AC534C", "#397E60", "#386FA7"))
+        axes = zip(CARTESIAN_AXES, "xyz", ("#AC534C", "#397E60", "#386FA7"))
         directions = [(self.camera_transform(*vector), label, QColor(color)) for vector, label, color in axes]
         end_on = None
         for (x, y, z), label, color in sorted(directions, key=lambda axis: axis[0][2]):
@@ -619,17 +628,17 @@ class MoleculeViewport(MoleculeEditView):
             self._end_gesture()
             if changed and button == Qt.MouseButton.LeftButton and len(rows) > 1:
                 yaw, pitch = delta.x() * _ORBIT_RADIANS_PER_PIXEL, delta.y() * _ORBIT_RADIANS_PER_PIXEL
-                rotation = tuple(zip(*(_orbit(*axis, yaw, pitch) for axis in _INPUT_FRAME)))
+                rotation = tuple(zip(*(_orbit(*axis, yaw, pitch) for axis in CARTESIAN_AXES)))
                 screen_axis, angle = rotation_axis_angle(rotation)
                 if screen_axis is not None:
                     world_axis = tuple(sum(a * b for a, b in zip(self.transform(*axis), screen_axis))
-                                       for axis in _INPUT_FRAME)
+                                       for axis in CARTESIAN_AXES)
                     self.fragment_rotated.emit(anchor, world_axis, math.degrees(angle))
             elif changed and button == Qt.MouseButton.RightButton:
                 # The inverse of the orthographic camera rotation is its
                 # transpose. The depth component of a screen-plane drag is zero.
                 scale = self._projection_scale()
-                axes = (self.transform(*axis) for axis in _INPUT_FRAME)
+                axes = (self.transform(*axis) for axis in CARTESIAN_AXES)
                 xyz = tuple((x * delta.x() - y * delta.y()) / scale for x, y, _ in axes)
                 self.fragment_moved.emit(anchor, *xyz)
         elif self._box_select and self._dragged:

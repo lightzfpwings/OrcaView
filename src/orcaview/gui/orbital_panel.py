@@ -127,6 +127,11 @@ class OrbitalPanel(QWidget):
         self.grid_info.setWordWrap(True)
         self.grid_info.setTextFormat(Qt.TextFormat.PlainText)
         side.addWidget(self.grid_info)
+        self.analysis_button = QPushButton(tr("Wavefunction analysis…"))
+        self.analysis_button.setToolTip(tr("Calculate surface electrostatic potential, density fields, ELF, LOL, atomic populations and natural bond orbitals."))
+        self.analysis_button.hide()
+        self.analysis_button.clicked.connect(self._open_analysis)
+        side.addWidget(self.analysis_button)
         self.table = QTableWidget(0, 4)
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -217,6 +222,14 @@ class OrbitalPanel(QWidget):
         self.quality.currentIndexChanged.connect(self._quality_changed)
         self.palette_choice.currentIndexChanged.connect(self._set_palette)
 
+    def _open_analysis(self):
+        if self._source_wave is None:
+            return
+        from orcaview.gui.wavefunction_analysis import WavefunctionDialog
+        dialog = WavefunctionDialog(self._source_wave, self.source.path_hint if self.source else None, self)
+        dialog.exec()
+        dialog.deleteLater()
+
     def _show_colors(self):
         custom = self._custom_colors or (self.colors[1], self.colors[-1])
         self.palette_choice.setItemIcon(self.palette_choice.findData("custom"), _phase_swatch(*custom))
@@ -283,6 +296,7 @@ class OrbitalPanel(QWidget):
     def set_source(self, source, wave=None, project=None):
         self._stop_request()
         self._surfaces.clear()
+        self.analysis_button.hide()
         self.source, self.wave = source, wave
         self._source_wave = self._natural = self._engine = None
         self.decomposition.button.setChecked(False)
@@ -319,11 +333,15 @@ class OrbitalPanel(QWidget):
         self.viewport.rotate_view("x", 20.)
         self.viewport.rotate_view("y", -25.)
         is_cube = isinstance(self.wave, CubeData)
+        self.analysis_button.setVisible(not is_cube and OrbitalAnalysis is not None and
+                                        (self.wave.complete_density or self.wave.complete_spin_density))
         self.representation.setVisible(not is_cube)
         self.representation_label.setVisible(not is_cube)
         self.spin.setVisible(not is_cube)
         self.spin_label.setVisible(not is_cube)
-        self.level_unit.setVisible(not is_cube)
+        spec = self.wave.field_spec if is_cube else None
+        self.level_unit.setText(tr(spec.unit) if spec else "a<sub>0</sub><sup>−3/2</sup>")
+        self.level_unit.setVisible(not is_cube or spec is not None)
         self.grid_info.setVisible(is_cube)
         self.color_buttons[1].setText(tr("Positive surface") if is_cube else tr("Positive phase"))
         self.color_buttons[-1].setText(tr("Negative surface") if is_cube else tr("Negative phase"))
@@ -414,7 +432,8 @@ class OrbitalPanel(QWidget):
             return
         if isinstance(self.wave, CubeData):
             self._rows = list(range(len(self.wave.fields)))
-            cells = [(str(field.identifier),) for field in self.wave.fields]
+            spec = self.wave.field_spec
+            cells = [(tr(spec.label) if spec else str(field.identifier),) for field in self.wave.fields]
             default = 0
         else:
             self._rows = [i for i, mo in enumerate(self.wave.orbitals) if mo.spin == self.spin.currentData()]
@@ -453,6 +472,9 @@ class OrbitalPanel(QWidget):
             field = self.wave.fields[self._rows[row]]
             mo = field
             level = field.initial_isovalue()
+            spec = self.wave.field_spec
+            if spec and any(field.minimum < v <= field.maximum for v in (spec.level, -spec.level)):
+                level = spec.level
             digits = min(323, max(3, 3-math.floor(math.log10(level))))
             with QSignalBlocker(self.level):
                 self.level.setDecimals(digits)

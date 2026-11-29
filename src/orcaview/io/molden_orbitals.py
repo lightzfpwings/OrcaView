@@ -36,6 +36,11 @@ class MoldenOrbitals:
     core_electrons: Optional[tuple] = ()
 
     @property
+    def complete_spin_density(self):
+        return (self.kind == "unso" and len(self.orbitals) == sum(len(s.functions) for s in self.shells)
+                and all(mo.spin == "Alpha" for mo in self.orbitals))
+
+    @property
     def complete_density(self):
         size = sum(len(shell.functions) for shell in self.shells)
         counts = [sum(mo.spin == spin for mo in self.orbitals) for spin in ("Alpha", "Beta")]

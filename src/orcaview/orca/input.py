@@ -60,7 +60,7 @@ def _render_input(
     molecule.validate()
     spec.validate()
     preset = METHODS[spec.method]
-    preset.validate_system(molecule)
+    preset.validate_system(molecule, spec.job_type)
     if spec.wavefunction in ("RHF", "RKS") and molecule.multiplicity != 1:
         raise ValueError("A restricted closed-shell reference requires a singlet")
     if spec.wavefunction in ("ROHF", "ROKS") and molecule.multiplicity == 1:
@@ -84,7 +84,8 @@ def _render_input(
             del overrides[key]
     solvent_words, solvent_block = solvation_input(spec)
     keywords = "! " + preset.keywords(options + solvent_words, spec.job_type, method_keywords,
-                                      numerical_frequency=uses_numerical_frequencies(spec))
+                                      numerical_frequency=uses_numerical_frequencies(spec),
+                                      opt_convergence=spec.opt_convergence)
     if initial_gbw is not None:
         if not preset.allows_initial_gbw:
             raise ValueError(f"The {spec.method} template does not support an external GBW initial guess")

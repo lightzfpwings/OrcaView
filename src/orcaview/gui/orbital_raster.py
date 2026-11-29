@@ -4,6 +4,7 @@ from array import array
 
 from PySide6.QtGui import QImage
 from .orbital_depth import depth_buffer
+from orcaview.results.field_catalog import ESP_BLUE, ESP_RED
 
 
 def phase_indices(mesh):
@@ -23,6 +24,8 @@ class OrbitalRaster:
         self.origin = center
         self.vertices = (np.asarray(mesh.vertices)-center).astype("f")
         self.normals = np.asarray(mesh.normals, dtype="f")
+        self.potential = np.asarray(mesh.potential, dtype="f") if mesh.potential else None
+        self.color_limit = mesh.color_limit
         indices = phase_indices(mesh)
         self.positive = len(indices[1])//3
         indices[1].extend(indices[-1])
@@ -81,6 +84,8 @@ class OrbitalRaster:
 
             zx, z0, zy = plane(xyz[:, 2])
             lx, l0, ly = plane(light)
+            if self.potential is not None:
+                vx, v0, vy = plane(self.potential)
             ends = np.cumsum(lengths)
             begin = 0
             while begin < len(rows):
@@ -95,7 +100,16 @@ class OrbitalRaster:
                 np.maximum.at(depth, pixel, z)
                 front = z >= depth[pixel]
                 t = ((l0[row]+lx[row]*px+ly[row]*py)*160).round().clip(0, 160).astype(int)
-                sign = (first+keep[row] >= self.positive).astype(int)
-                image[pixel[front]] = colors[sign[front], t[front]]
+                if self.potential is None:
+                    sign = (first+keep[row] >= self.positive).astype(int)
+                    image[pixel[front]] = colors[sign[front], t[front]]
+                else:
+                    v = (v0[row]+vx[row]*px+vy[row]*py)[front, None] / self.color_limit
+                    endpoint = np.where(v < 0, ESP_RED, ESP_BLUE)
+                    rgb = 255 + np.minimum(np.abs(v), 1.) * (endpoint-255)
+                    illumination = t[front, None]/160
+                    lit = rgb*(.52+.48*illumination) + 42*illumination**2
+                    image[pixel[front], :3] = lit.clip(0, 255).round().astype("uint8")
+                    image[pixel[front], 3] = 204
                 begin = end
         return QImage(image.data, w, h, 4*w, QImage.Format.Format_RGBA8888).copy()

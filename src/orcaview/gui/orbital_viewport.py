@@ -10,31 +10,56 @@ from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
 from orcaview.gui.orbital_depth import VectorOcclusion, molecular_capsules
 from orcaview.gui.viewport import MoleculeViewport
 from orcaview.i18n import tr
+from orcaview.results.field_catalog import potential_rgb
 
 
 PHASE_COLORS = {1: "#447cc1", -1: "#dc754b"}
 
 
-def _paint_triangle(painter, screen, light, inks, a, b, c, path=None):
+def _triangle_gradient(p, q, r, first, second, third, low, high):
+    ux, uy, vx, vy = q.x()-p.x(), q.y()-p.y(), r.x()-p.x(), r.y()-p.y()
+    det = ux*vy-uy*vx
+    if abs(det) < 1e-9:
+        return None
+    du, dv = second-first, third-first
+    gx, gy = (du*vy-dv*uy)/det, (ux*dv-vx*du)/det
+    norm = gx*gx+gy*gy
+    dark, bright = (low-first)/norm, (high-first)/norm
+    return QLinearGradient(p.x()+gx*dark, p.y()+gy*dark, p.x()+gx*bright, p.y()+gy*bright)
+
+
+def _paint_triangle(painter, screen, light, inks, a, b, c, path=None, *, potential=(), limit=0.):
     if path is not None and path.isEmpty():
         return
     p, q, r = screen[a], screen[b], screen[c]
     low, high = min(light[a], light[b], light[c]), max(light[a], light[b], light[c])
-    if high-low <= 3:
+    if potential:
+        samples = (potential[a], potential[b], potential[c])
+        vmin, vmax = min(samples), max(samples)
+        t = (light[a]+light[b]+light[c]) / 480
+
+        def color(value):
+            rgb = potential_rgb(value, limit)
+            return QColor(*(min(255, round(component*(.52+.48*t) + 42*t*t)) for component in rgb), 204)
+
+        if vmax-vmin <= 1e-8*limit:
+            painter.setBrush(color(vmin))
+        else:
+            gradient = _triangle_gradient(p, q, r, *samples, vmin, vmax)
+            if gradient is None:
+                return
+            for value in (vmin, -limit, 0., limit, vmax):
+                if vmin <= value <= vmax:
+                    gradient.setColorAt((value-vmin)/(vmax-vmin), color(value))
+            painter.setBrush(gradient)
+    elif high-low <= 3:
         painter.setBrush(inks[(low+high)//2])
     else:
         # A linear intensity in screen space must reproduce all three
         # vertex intensities. This also makes both faces agree along a shared edge.
-        ux, uy, vx, vy = q.x()-p.x(), q.y()-p.y(), r.x()-p.x(), r.y()-p.y()
-        det = ux*vy-uy*vx
-        if abs(det) < 1e-9:
+        gradient = _triangle_gradient(p, q, r, light[a], light[b], light[c], low, high)
+        if gradient is None:
             return
-        du, dv = light[b]-light[a], light[c]-light[a]
-        gx, gy = (du*vy-dv*uy)/det, (ux*dv-vx*du)/det
-        norm = gx*gx+gy*gy
-        dark = (low-light[a])/norm
-        bright = (high-light[a])/norm
-        gradient = QLinearGradient(p.x()+gx*dark, p.y()+gy*dark, p.x()+gx*bright, p.y()+gy*bright)
         gradient.setColorAt(0., inks[low])
         gradient.setColorAt(1., inks[high])
         painter.setBrush(gradient)
@@ -193,5 +218,6 @@ class OrbitalViewport(MoleculeViewport):
             a = corners[0]
             for b, c in zip(corners[1:-1], corners[2:]):
                 path = occlusion.visible_path((points[a], points[b], points[c]))
-                _paint_triangle(painter, screen, light, self._inks[sign], a, b, c, path)
+                _paint_triangle(painter, screen, light, self._inks[sign], a, b, c, path,
+                                potential=self.surface.potential, limit=self.surface.color_limit)
         painter.restore()

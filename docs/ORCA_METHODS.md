@@ -30,11 +30,16 @@
 
 ## 命令行试用
 
+在“输入 → 计算设置”选择几何优化、优化加频率或过渡态优化后，可在“几何优化收敛级别”选择 `LooseOpt`、`NormalOpt`、`TightOpt` 或 `VeryTightOpt`。在 ORCA 输入预览的 `!` 行手输 `very tight opt`、`tight pno` 或 `tight scf`，按 Tab 或移出鼠标即可按手册拼写显示。优化加频率保留频率关键词，过渡态优化保留 `OptTS`。在本机 ORCA 6.1.1 的 HF/def2-SVP 水分子计算中，`TightOpt` 和 `Opt TightOpt` 的 SCF 能量收敛阈值分别为 10⁻⁹ 和 10⁻⁸ Eh，预览会保留用户显式写入的 `Opt`。[几何优化关键词](https://www.faccts.de/docs/orca/6.1/manual/contents/structurereactivity/optimizations.html#geometry-optimization-keywords) · [SCF 收敛](https://www.faccts.de/docs/orca/6.1/manual/contents/essentialelements/scf.html)
+
+选择支持局域关联的 DLPNO 方法时，“PNO 精度”提供 `LoosePNO`、`NormalPNO` 和 `TightPNO`。闭壳层单重态 DLPNO-MP2 可同时选择几何与 PNO 精度，例如 `! DLPNO-MP2 def2-SVP def2-SVP/C TightPNO TightOpt`。此模板的频率作业使用 `NumFreq`。[DLPNO-MP2](https://www.faccts.de/docs/orca/6.1/manual/contents/modelchemistries/MP2.html#local-mp2-gradients) · [DLPNO 耦合簇](https://www.faccts.de/docs/orca/6.1/manual/contents/modelchemistries/mdci.html)
+
 ```bash
 orcaview manual 3.18
 orcaview preview examples/water.xyz --method B3LYP --solvation SMD --solvent water --set cpcm.SMD18=true
 orcaview preview examples/water.xyz --method r2SCAN-3c --job OPT
 orcaview preview examples/water.xyz --method RI-MP2 --basis def2-TZVP --job OPT_FREQ
+orcaview preview examples/water.xyz --method DLPNO-MP2 --job OPT --opt-convergence TightOpt --pno-preset TightPNO
 orcaview preview examples/water.xyz --method 'DLPNO-CCSD(T)' --basis def2-TZVPP
 orcaview preview examples/water.xyz --method TD-DFT --reference-functional PBE0 --nroots 3
 orcaview preview examples/water.xyz --method CASSCF --active-electrons 2 --active-orbitals 2

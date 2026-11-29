@@ -7,7 +7,9 @@ from ._validation import finite_number, integer as _integer
 from .block_options import BlockOverride, available_options, validated_block_values
 from .elements import ATOMIC_NUMBERS
 from .integrals import BASES, orbital_and_aux_keywords
-from .methods import ALL_JOBS, METHODS, dispersion_options, frozen_core_options, pno_options, reference_options
+from .methods import (
+    ALL_JOBS, METHODS, dispersion_options, frozen_core_options, opt_convergence_options, pno_options, reference_options,
+)
 from ._state_methods import validate_parameters
 from .solvation import validate_solvation
 
@@ -165,6 +167,7 @@ class CalculationSpec:
     solvent: Optional[str] = None
     scf_convergence: str = "Auto"
     input_comments: Tuple[str, ...] = ()
+    opt_convergence: str = "Auto"
 
     @property
     def peak_maxcore_per_process(self) -> int:
@@ -186,6 +189,8 @@ class CalculationSpec:
         if self.job_type not in METHODS[self.method].job_types:
             allowed = ", ".join(METHODS[self.method].job_types)
             raise ValueError(f"The current {self.method} template supports these job types: {allowed}")
+        if self.opt_convergence not in opt_convergence_options(self.job_type):
+            raise ValueError(f"{self.job_type} does not support optimization preset {self.opt_convergence!r}")
         _integer(self.cores, "CPU core count", 1)
         _integer(self.maxcore_mb, "Memory per core in MB", 1)
         validate_parameters(self.method, self.active_electrons, self.active_orbitals,
@@ -195,10 +200,10 @@ class CalculationSpec:
             raise ValueError(f"{self.method} does not support PNO threshold {self.pno_preset!r}")
         if self.dispersion not in dispersion_options(self.method):
             raise ValueError(f"{self.method} does not support dispersion setting {self.dispersion!r}")
-        if self.wavefunction not in reference_options(self.method):
-            raise ValueError(f"{self.method} does not support the selected reference wavefunction")
         if self.wavefunction in ("ROHF", "ROKS") and self.job_type != "SP":
             raise ValueError("The restricted open-shell reference template supports single-point energies only")
+        if self.wavefunction not in reference_options(self.method, self.job_type):
+            raise ValueError(f"{self.method} does not support the selected reference wavefunction")
         if self.frozen_core not in frozen_core_options(self.method):
             raise ValueError(f"{self.method} does not support the selected frozen-core setting")
         validate_solvation(self)

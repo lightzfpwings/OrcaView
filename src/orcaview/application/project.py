@@ -10,7 +10,8 @@ from orcaview import (
     ADVANCED_PROJECT_SCHEMA_VERSION, DOCUMENT_PROJECT_SCHEMA_VERSION, LEGACY_PROJECT_SCHEMA_VERSION,
     BLOCK_PROJECT_SCHEMA_VERSION, BOND_STYLE_PROJECT_SCHEMA_VERSION, EMPTY_DRAFT_PROJECT_SCHEMA_VERSION,
     HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, INPUT_TEXT_PROJECT_SCHEMA_VERSION, LOG_REPORT_PROJECT_SCHEMA_VERSION,
-    NORMAL_MODES_PROJECT_SCHEMA_VERSION, SKETCH_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION, __version__,
+    NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
+    SKETCH_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION, __version__,
     SOLVATION_PROJECT_SCHEMA_VERSION, STATE_PROJECT_SCHEMA_VERSION,
 )
 from orcaview.core.methods import PATH_JOBS
@@ -18,7 +19,7 @@ from orcaview.core.provenance import ArtifactRef
 from orcaview.core.snapshots import GeometryRef
 from orcaview.orca.input import render_input
 from ._project_format import (
-    check_fields, has_advanced_settings, has_calculation_parameters, read_calculation,
+    check_fields, has_advanced_settings, has_calculation_parameters, needs_optimization_schema, read_calculation,
     read_document, read_log_report, read_molecule, trim_molecule_fields, write_calculation,
 )
 from .session import Session
@@ -43,7 +44,9 @@ def _payload(session, target):
     document = session.tracked_document
     records = document.records() if document is not None else None
     molecules = [s.molecule for s in records[0]] if records is not None else [session.molecule]
-    if session.log_report is not None and session.log_report.normal_modes:
+    if needs_optimization_schema(spec):
+        version = OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION
+    elif session.log_report is not None and session.log_report.normal_modes:
         version = NORMAL_MODES_PROJECT_SCHEMA_VERSION
     elif any(not bond.is_covalent for molecule in molecules for bond in molecule.bonds):
         version = HYDROGEN_BOND_PROJECT_SCHEMA_VERSION
@@ -164,7 +167,8 @@ def load_project(path: Path) -> Session:
             STATE_PROJECT_SCHEMA_VERSION, ADVANCED_PROJECT_SCHEMA_VERSION, BLOCK_PROJECT_SCHEMA_VERSION,
             SOLVATION_PROJECT_SCHEMA_VERSION, LOG_REPORT_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION,
             BOND_STYLE_PROJECT_SCHEMA_VERSION, EMPTY_DRAFT_PROJECT_SCHEMA_VERSION, SKETCH_PROJECT_SCHEMA_VERSION,
-            INPUT_TEXT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION):
+            INPUT_TEXT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION,
+            OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION):
         raise ValueError("Unsupported project version. Migrate the project explicitly")
     common = {"schema_version", "software_version", "calculation", "source_path"}
     extra = {"molecule"} if version == LEGACY_PROJECT_SCHEMA_VERSION else {"contract_version", "document"}

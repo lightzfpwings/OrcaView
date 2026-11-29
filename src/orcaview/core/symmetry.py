@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from itertools import product
 from typing import Optional, Tuple
 
+from ._vectors import cross as _cross, dot as _dot, norm as _norm, unit as _unit
 from .models import Molecule
 
 
@@ -34,23 +35,6 @@ class RotationAnalysis:
     principal: RotationAxis
     operations: Tuple[SymmetryOperation, ...]
     closed: bool = True
-
-
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def _norm(v):
-    return math.sqrt(_dot(v, v))
-
-
-def _unit(v):
-    length = _norm(v)
-    return tuple(x / length for x in v)
 
 
 def _canonical(v):

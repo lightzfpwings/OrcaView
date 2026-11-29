@@ -57,6 +57,22 @@ def structure_format(path, raw=None):
     raise ValueError(f"Unsupported file type: {path.name}")
 
 
+def open_file_format(path):
+    """Identify a document by name before choosing its reader."""
+    suffix = path.suffix.lower()
+    if suffix == ".json":
+        return "orcaview-project"
+    if suffix in (".out", ".log"):
+        return "orca-output"
+    try:
+        return structure_format(path)
+    except ValueError:
+        # A symbolic link can have a name without the target's suffix.
+        if path.is_symlink() and path.is_file():
+            return open_file_format(path.resolve())
+        raise
+
+
 def open_file_filters(translate=str):
     def patterns(keys):
         return " ".join("*" + key if key.startswith(".") else f"{key.upper()} {key}" for key in keys)
@@ -66,10 +82,10 @@ def open_file_filters(translate=str):
                       if key not in BABEL_FORMATS and value not in _WAVEFUNCTION and value != "gaussian-cube")
     waves = patterns(key for key, value in _FORMATS.items() if value in _WAVEFUNCTION)
     cubes = patterns(key for key, value in _FORMATS.items() if value == "gaussian-cube")
-    groups = (("Supported files", f"{structure} {inputs} {waves} {cubes} *.out *.log *.oview.json"),
+    groups = (("Supported files", f"{structure} {inputs} {waves} {cubes} *.out *.log *.oview.json *.json"),
               ("Molecular and crystal structures", structure), ("Quantum chemistry input", inputs),
               ("ORCA output and logs", "*.out *.log"), ("Wavefunctions", waves), ("Cube grids", cubes),
-              ("OrcaView projects", "*.oview.json"), ("All files", "*"))
+              ("OrcaView projects", "*.oview.json *.json"), ("All files", "*"))
     return ";;".join(f"{translate(label)} ({pattern})" for label, pattern in groups)
 
 
@@ -210,13 +226,30 @@ def prepare_gbw_open(path, converter, expected, cancel=None):
         raise
 
 
-def read_linked_orbitals(source, project_path=None, cancel=None):
+def orbital_source(session):
+    """Find the verified orbital artifact recorded by a structure import."""
+    origin = session.document.records()[0][0].provenance
+    parameters = dict(origin.parameters)
+    formats = {"molecular_orbitals": "molden", "cube_fields": "gaussian-cube"}
+    supported = {fmt for key, fmt in formats.items() if key in parameters}
+    if "molden" in supported:
+        supported.add("orca-gbw")
+    return next((a for a in origin.parents if a.format in supported and a.sha256 and a.path_hint), None)
+
+
+def linked_orbital_paths(source, project_path=None):
     original = Path(source.path_hint)
     candidates = [original]
     name = PureWindowsPath(source.path_hint).name if "\\" in source.path_hint else original.name
     if project_path:
         candidates.append(Path(project_path).parent / name)
-    existing = [path for path in dict.fromkeys(candidates) if path.is_file()]
+    return tuple(dict.fromkeys(candidates))
+
+
+def read_linked_orbitals(source, project_path=None, cancel=None):
+    paths = linked_orbital_paths(source, project_path)
+    name = PureWindowsPath(source.path_hint).name
+    existing = [path for path in paths if path.is_file()]
     if not existing:
         raise ValueError(f"Linked orbital file not found: {name}")
     for path in existing:

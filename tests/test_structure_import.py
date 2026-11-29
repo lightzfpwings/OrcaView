@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from orcaview.application.project import load_project, save_project
 from orcaview.application.structure_import import (
-    OpenedStructure, PeriodicFile, open_file_filters, read_structure_file, structure_format,
+    OpenedStructure, PeriodicFile, open_file_filters, open_file_format, read_structure_file, structure_format,
 )
 from orcaview.core.models import CalculationSpec
 from orcaview.core.units import BOHR_IN_ANGSTROM
@@ -28,9 +28,21 @@ class StructureImportTests(unittest.TestCase):
         for name, fmt in (("Wave.MOLDEN.INPUT", "molden"), ("POSCAR", "poscar"), ("CONTCAR", "poscar"),
                           ("test.NWI", "nwchem-input"), ("test.GBW", "orca-gbw"), ("water.GJF", "gaussian-input")):
             self.assertEqual(structure_format(Path(name)), fmt)
+            self.assertEqual(open_file_format(Path(name)), fmt)
+        for name, fmt in (("job.LOG", "orca-output"), ("project.JSON", "orcaview-project")):
+            self.assertEqual(open_file_format(Path(name)), fmt)
         filters = open_file_filters().split(";;")[0]
         for pattern in ("*.inp", "*.log", "*.gjf", "*.fchk", "*.cdxml", "POSCAR", "*.nw", "*.oview.json"):
             self.assertIn(pattern, filters)
+
+    def test_open_an_extensionless_symlink_to_a_structure(self):
+        link = self.root / "water molecule"
+        try:
+            link.symlink_to(EXAMPLES / "water.xyz")
+        except OSError as exc:
+            self.skipTest(f"Symbolic links unavailable: {exc}")
+        self.assertEqual(open_file_format(link), "xyz")
+        self.assertEqual(len(read_structure_file(link).record.molecule.atoms), 3)
 
     def test_periodic_confirmation_uses_selected_bytes_through_project_save(self):
         path = self.root / "cell.extxyz"

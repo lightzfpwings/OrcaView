@@ -137,3 +137,11 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_*orbitals.py' -v
           python -m unittest discover -s tests -p test_orbital_workspace.py -v
+      - name: Test wavefunction fields, atomic populations and natural bond orbitals
+        if: hashFiles('tests/test_electrostatic_fields.py') != ''
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: ${{ runner.os == 'Windows' && 'windows' || 'offscreen' }}
+        run: |
+          python -m unittest discover -s tests -p test_electrostatic_fields.py -v
+          python -m unittest discover -s tests -p 'test_wavefunction_*.py' -v

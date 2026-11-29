@@ -7,13 +7,13 @@ from pathlib import Path
 import sys
 
 from orcaview import __version__
-from orcaview import cli_design, cli_project, cli_render, cli_results, cli_settings, cli_update
+from orcaview import cli_design, cli_project, cli_render, cli_results, cli_settings, cli_update, cli_wavefunction
 from orcaview.cli_calculation import approximation_flags, block_options
 from orcaview.core.block_options import available_options, validated_block_values
 from orcaview.core.integrals import auxiliary_options, basis_options, integral_options
 from orcaview.core.methods import (ACTIVE_SPACE_METHODS, ALL_JOBS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, METHODS,
                                    METHOD_GROUPS, REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS,
-                                   canonical_method, dispersion_options, frozen_core_options, pno_options,
+                                   canonical_method, dispersion_options, frozen_core_options, opt_convergence_options, pno_options,
                                    reference_options)
 from orcaview.core.models import CalculationSpec
 from orcaview.core.solvation import SOLVENTS, solvation_options
@@ -42,7 +42,7 @@ def main(argv=None) -> int:
     gui = sub.add_parser("gui", help="Start the desktop application (requires the optional GUI dependencies)")
     cli_render.add_gui_options(gui)
     gui.set_defaults(handler=cli_render.launch_gui)
-    for commands in (cli_project, cli_design, cli_results, cli_render, cli_settings, cli_update):
+    for commands in (cli_project, cli_design, cli_results, cli_render, cli_settings, cli_update, cli_wavefunction):
         commands.register(sub)
     inspect = sub.add_parser("inspect", help="Read a single-job output summary without running ORCA")
     inspect.add_argument("output", type=Path)
@@ -69,6 +69,9 @@ def main(argv=None) -> int:
                 basis = args.basis if args.basis is not None else (bases or ("def2-SVP",))[0]
                 if args.job not in METHODS[name].job_types or args.ri not in integral_options(name, args.job):
                     raise ValueError(f"{name} does not support the selected job and integral options")
+                opt_levels = opt_convergence_options(args.job)
+                if args.opt_convergence not in opt_levels:
+                    raise ValueError(f"{args.job} does not support optimization preset {args.opt_convergence!r}")
                 if not bases and args.basis is not None:
                     raise ValueError(f"{name} uses a built-in basis set. Omit --basis")
                 models = solvation_options(name, args.job)
@@ -81,11 +84,14 @@ def main(argv=None) -> int:
                                        nroots=5 if name in EXCITED_STATE_METHODS else None,
                                        solvation_model=args.solvation, solvent=args.solvent,
                                        dispersion=args.dispersion, pno_preset=args.pno_preset, wavefunction=args.wavefunction,
+                                       opt_convergence=args.opt_convergence,
                                        frozen_core=args.frozen_core, relativity=args.relativity, integration_grid=args.grid)
                 if args.overrides:
                     spec = replace(spec, block_options=block_options(spec, args.overrides))
                     validated_block_values(spec)
                 slots = auxiliary_options(name, basis, args.ri, spec.block_options)
+                if len(opt_levels) > 1:
+                    print("Geometry convergence  " + ", ".join(level for level in opt_levels if " " not in level))
                 for label, choices in (("Job", METHODS[name].job_types), ("Orbital basis set", bases or ("Built-in",)),
                                        ("Integrals", integral_options(name, args.job)), *slots.items(),
                                        ("Dispersion", dispersion_options(name)), ("PNO", pno_options(name)),

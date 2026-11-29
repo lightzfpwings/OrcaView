@@ -11,9 +11,10 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import QTimer
+    from PySide6.QtCore import QMimeData, Qt, QTimer, QUrl
+    from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+    from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
     from orcaview.gui.main_window import MainWindow
     HAS_QT = True
 except ModuleNotFoundError as exc:
@@ -38,6 +39,7 @@ class OpenFileWindowTests(unittest.TestCase):
 
     def _close(self):
         self.window.dirty = False
+        self.window.input_preview.pending = False
         self.window.close()
         self.app.processEvents()
 
@@ -52,6 +54,121 @@ class OpenFileWindowTests(unittest.TestCase):
         while not predicate() and time.monotonic() < deadline:
             QTest.qWait(10)
         self.assertTrue(predicate(), "文件读取未完成")
+
+    def _drop(self, widget, data, *, accepted=True, actions=None):
+        if actions is None:
+            actions = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
+        pos = widget.mapTo(widget.window(), widget.rect().center())
+        handle = widget.window().windowHandle()
+        if isinstance(data, QMimeData):
+            mime = data
+        else:
+            mime = QMimeData()
+            mime.setUrls(data)
+        for event_type in (QDragEnterEvent, QDragMoveEvent, QDropEvent):
+            event = event_type(pos, actions, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+            self.app.sendEvent(handle, event)
+            self.assertEqual(event.isAccepted(), accepted, event_type.__name__)
+            if not accepted:
+                break
+            expected = Qt.DropAction.CopyAction if actions & Qt.DropAction.CopyAction else Qt.DropAction.LinkAction
+            self.assertEqual(event.dropAction(), expected)
+        self.app.processEvents()
+
+    def test_drop_from_each_workspace_opens_structure_results_orbitals_and_saved_project(self):
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        xyz = Path(self.work.name, "水 #1 50%.XYZ")
+        xyz.write_bytes((examples / "water.xyz").read_bytes())
+        window = self.window
+        window.workspace_tabs.setCurrentWidget(window.design_panel)
+        with patch.object(QFileDialog, "getOpenFileName", side_effect=AssertionError("unexpected file chooser")), \
+                patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Discard):
+            self._drop(window.design_panel.canvas, [QUrl.fromLocalFile(str(xyz))])
+            self._wait(lambda: window.session.source_path == str(xyz.resolve()))
+            self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
+            self.assertEqual(len(window.session.molecule.atoms), 3)
+            project = Path(self.work.name, "saved.oview.json")
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(str(project), "")):
+                self.assertTrue(window.save_project_dialog())
+
+            cases = (
+                (window.input_preview.viewport(), examples / "m5_orca/water-sp.out", window.foundation_panel),
+                (window.foundation_panel.viewport, examples / "orbitals/OH.molden.input", window.orbital_panel),
+                (window.orbital_panel.viewport, examples / "orbitals/water-homo.cube", window.orbital_panel),
+                (window.orbital_panel.viewport, project, window.input_page),
+            )
+            for target, path, page in cases:
+                with self.subTest(path=path.name):
+                    previous = window.session
+                    self._drop(target, [QUrl.fromLocalFile(str(path))])
+                    self._wait(lambda: window.session is not previous)
+                    self.assertIs(window.workspace_tabs.currentWidget(), page)
+                    self.assertEqual(window.session.source_path, str((xyz if path == project else path).resolve()))
+        self.assertEqual(xyz.read_bytes(), (examples / "water.xyz").read_bytes())
+
+    def test_multiple_files_choose_one_or_cancel_and_ignore_unsupported_items(self):
+        root = Path(__file__).resolve().parents[1] / "examples"
+        first, second = (root / n for n in ("benzene.xyz", "water.xyz"))
+        unsupported = Path(self.work.name, "notes.txt")
+        unsupported.touch()
+        urls = [QUrl.fromLocalFile(str(p)) for p in (first, unsupported, second, first)]
+        old = self.window.session
+        target = self.window.input_preview.viewport()
+        with patch.object(QInputDialog, "getItem", return_value=("", False)) as choose:
+            self._drop(target, urls)
+            self.assertEqual(choose.call_args.args[3], [str(first), str(second)])
+            self.assertIs(self.window.session, old)
+        with patch.object(QInputDialog, "getItem", return_value=(str(second), True)):
+            self._drop(target, urls)
+        self.assertEqual(self.window.session.source_path, str(second))
+
+    def test_gbw_drop_uses_conversion_dialog_and_text_still_edits_the_preview(self):
+        path = Path(self.work.name, "orbitals.GBW")
+        path.touch()
+        target = self.window.input_preview.viewport()
+        with patch.object(self.window, "open_gbw") as convert:
+            self._drop(target, [QUrl.fromLocalFile(str(path))], actions=Qt.DropAction.LinkAction)
+            convert.assert_called_once_with(path)
+        mime = QMimeData()
+        mime.setText("dropped comment")
+        initial = self.window.session
+        self._drop(target, mime, actions=Qt.DropAction.CopyAction)
+        self.assertIn("dropped comment", self.window.input_preview.toPlainText())
+        self.assertIs(self.window.session, initial)
+
+    def test_floating_editor_rejects_unusable_drops_and_preserves_edits_on_cancel(self):
+        window = self.window
+        window.bottom_dock.setFloating(True)
+        self.app.processEvents()
+        target = window.input_preview.viewport()
+        self.assertIs(target.window(), window.bottom_dock)
+        path = Path(__file__).resolve().parents[1] / "examples/water.xyz"
+        url = QUrl.fromLocalFile(str(path))
+        directory = Path(self.work.name, "folder.xyz")
+        directory.mkdir()
+        unknown = Path(self.work.name, "notes.txt")
+        unknown.touch()
+        invalid = [QUrl.fromLocalFile(str(p)) for p in (directory, unknown, directory / "missing.xyz")]
+        invalid.append(QUrl("https://example.org/water.xyz"))
+        original = window.input_preview.toPlainText()
+        self._drop(target, invalid, accepted=False)
+        self._drop(target, [url], actions=Qt.DropAction.MoveAction, accepted=False)
+        window.open_file_action.setEnabled(False)
+        self._drop(target, [url], accepted=False)
+        window.open_file_action.setEnabled(True)
+        self.assertEqual(window.input_preview.toPlainText(), original)
+        pending = original + "\n# pending edit"
+        window.input_preview.setPlainText(pending)
+        old = window.session
+        try:
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Cancel) as ask:
+                self._drop(target, [url])
+                ask.assert_called_once()
+            self.assertIs(window.session, old)
+            self.assertTrue(window.input_preview.pending)
+            self.assertEqual(window.input_preview.toPlainText(), pending)
+        finally:
+            window.input_preview.pending = False
 
     def test_results_and_spectra_follow_open_file_and_saved_project(self):
         root = Path(__file__).resolve().parents[1]

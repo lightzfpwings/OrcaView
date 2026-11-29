@@ -144,6 +144,8 @@ class OrbitalSurface:
     faces: tuple     # three or four outward-wound indices, then phase (+1 or -1)
     clipped: bool
     normals: tuple = ()  # unit Cartesian field gradients, oriented out of each lobe
+    potential: tuple = ()  # ESP in Eh/e at each density-surface vertex, when mapped
+    color_limit: float = 0.  # symmetric ESP color range in Eh/e
 
 
 _CORNERS = tuple((x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1))

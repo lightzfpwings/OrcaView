@@ -36,8 +36,8 @@ OTHER_METHOD_GROUPS = (
         ("OO-RI-MP2", "mp2-aux"),
         ("OO-RI-SCS-MP2", "mp2-aux"),
         ("OO-RI-SOS-MP2", "mp2-aux"),
-        # The UHF implementation of DLPNO-MP2 only supplies energies.
-        ("DLPNO-MP2", "sp-aux"),
+        # §3.9.11: closed-shell DLPNO-MP2 has gradients; UHF is energy-only.
+        ("DLPNO-MP2", "mp2-aux"),
         ("DLPNO-SCS-MP2", "sp-aux"),
         ("DLPNO-SOS-MP2", "sp-aux"),
         ("MP3", "sp"),

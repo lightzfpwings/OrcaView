@@ -6,7 +6,8 @@ import re
 
 from ..core._block_catalog import SIMPLE_INPUT_CONTROLS
 from ..core.block_options import parse_option_value
-from ..core.models import Atom
+from ..core.methods import OPT_CONVERGENCE, PNO_PRESETS
+from ..core.models import Atom, SCF_CONVERGENCE
 from ..io._quantum_geometry import atom
 from .input import GENERATED_COMMENT, inline_coordinate
 
@@ -26,12 +27,29 @@ _COORDINATE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[ed][+-]?[0-9
 _NESTED = {"scf": {"trah"}, "casscf": {"ci", "ptsettings", "aughess", "dmrg"}}
 _CONTROL_FIELDS = {(option.block, option.key.casefold()): option for option in SIMPLE_INPUT_CONTROLS}
 CONTROL_WORDS = frozenset(word.casefold() for names in SIMPLE_INPUT_CONTROLS.values() for word in names.values())
+_PRESET_WORDS = {name.casefold(): name for name in (*OPT_CONVERGENCE, *PNO_PRESETS, *SCF_CONVERGENCE)}
+
+
+def _join_split_presets(words):
+    """Accept spaces at the word boundaries of documented presets on one ! line."""
+    joined = []
+    for word in words:
+        if joined and (word in ("opt", "pno", "scf") or joined[-1] == "very"):
+            combined = joined[-1] + word
+            if combined in _PRESET_WORDS or combined == "verytight":
+                joined[-1] = combined
+                continue
+        joined.append(word)
+    return joined
 
 
 def _control_keywords(words, fields):
     if any(a == "mini" and b == "print" for a, b in zip(words, words[1:])):
         raise ValueError("Write MiniPrint as one word in the ! line. MINI is an orbital basis set.")
     counts = Counter(words)
+    for word, count in counts.items():
+        if count > 1 and word in _PRESET_WORDS:
+            raise ValueError(f"Duplicate ! keyword: {_PRESET_WORDS[word]}")
     for option, spellings in SIMPLE_INPUT_CONTROLS.items():
         selected = None
         for value, keyword in spellings.items():
@@ -147,7 +165,7 @@ def read_deck(text):
             else:
                 raise ValueError(f"Line {line_no}: expected an element and three coordinates, or a closing *")
         elif first.startswith("!"):
-            words.extend(word for word in (first[1:], *rest) if word)
+            words.extend(_join_split_presets(word for word in (first[1:], *rest) if word))
         elif first.startswith("*"):
             header = ([first[1:]] if first != "*" else []) + rest
             if state is not None or len(header) != 3 or header[0] != "xyz":

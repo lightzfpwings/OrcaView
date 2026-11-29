@@ -7,8 +7,8 @@ from ..core._block_catalog import NUMERICAL_FREQUENCY_OPTIONS
 from ..core.block_options import BlockOverride, available_options, parse_option_value
 from ..core.integrals import auxiliary_options, basis_options, grid_options, integral_options, orbital_and_aux_input, scalar_options
 from ..core.methods import (
-    ACTIVE_SPACE_METHODS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, METHODS, REFERENCE_FUNCTIONAL_METHODS,
-    RESPONSE_FUNCTIONALS, dispersion_options, pno_options, reference_options,
+    ACTIVE_SPACE_METHODS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, METHODS, OPT_CONVERGENCE, PNO_PRESETS,
+    REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS, dispersion_options, reference_options,
 )
 from ..core.models import CalculationSpec, SCF_CONVERGENCE
 from ..core.solvation import MODELS
@@ -126,7 +126,7 @@ def _options(spec, base, words, fields):
                    integration_grid=_take(words, grid_options(spec.method, approx), "Auto"),
                    dispersion=_take(words, dispersion_options(spec.method), "Auto"),
                    wavefunction=_take(words, reference_options(spec.method, spec.job_type), "Auto"),
-                   pno_preset=_take(words, pno_options(spec.method), "Auto"),
+                   pno_preset=_take(words, PNO_PRESETS, "Auto"),
                    scf_convergence=_take(words, SCF_CONVERGENCE, "Auto"),
                    frozen_core=_take(words, ("NoFrozenCore",), "Auto"))
     if fields.get(("method", "frozencore")) == "fc_electrons":
@@ -188,6 +188,13 @@ def parse_preview(text, molecule, base):
     common = dict(cores=_resource(cores or (pal_word[3:] if pal_word else CalculationSpec.cores), "nprocs"),
                   maxcore_mb=_resource(fields.pop(("", "maxcore"), CalculationSpec.maxcore_mb), "%maxcore"),
                   input_comments=deck.comments)
+    opt_preset = _take(words, OPT_CONVERGENCE)
+    if opt_preset:
+        common["opt_convergence"] = ("Opt " if "opt" in words else "") + opt_preset
+        if "optts" not in words:
+            # A geometry preset itself requests optimization, even alongside SP.
+            words.discard("sp")
+            words.add("opt")
     job = _job(words)
     # Most edits change only resources, electronic state, coordinates or whitespace.
     # This also preserves optional and method-specific settings with identical syntax.
