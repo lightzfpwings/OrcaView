@@ -36,11 +36,11 @@ from orcaview.core.integrals import (
 from orcaview.core.methods import (
     ACTIVE_SPACE_METHODS, ALL_JOBS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, METHOD_GROUPS,
     METHODS, REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS, canonical_method, dispersion_options, frozen_core_options,
-    inherited_opt_convergence, opt_convergence_options, pno_options, reference_options,
+    inherited_opt_convergence, method_spelling, opt_convergence_options, pno_options, reference_options,
 )
 from orcaview.core.models import Atom, CalculationSpec, Molecule, SCF_CONVERGENCE
 from orcaview.core.resource_defaults import detect_resources
-from orcaview.core.solvation import SOLVENTS, solvation_options, uses_numerical_frequencies
+from orcaview.core.solvation import MODEL_LABELS, SOLVENT_LABELS, SOLVENTS, solvation_options, uses_numerical_frequencies
 from orcaview.gui.appearance_dialog import AppearanceDialog
 from orcaview.gui.block_options import BlockOptionsPanel
 from orcaview.gui.design_panel import DesignPanel
@@ -448,14 +448,13 @@ class MainWindow(QMainWindow):
             field.setSpecialValueText(tr("Not set"))
         self.nroots = self._spin(1, 2147483647, 5)
         self.reference_functional = QComboBox()
-        self.reference_functional.addItems(list(RESPONSE_FUNCTIONALS))
-        self.reference_functional.setCurrentText("B3LYP")
+        self._fill_options(self.reference_functional, RESPONSE_FUNCTIONALS, "B3LYP", label=method_spelling)
         self.electron_channel = QComboBox()
         self.electron_channel.addItem(tr("Select a spin channel"), None)
         self.electron_channel.addItem("α · alpha", "alpha")
         self.electron_channel.addItem("β · beta", "beta")
         self.method_group.currentIndexChanged.connect(self._method_group_changed)
-        self.method.currentTextChanged.connect(self._method_changed)
+        self.method.currentIndexChanged.connect(self._method_changed)
         for control in (self.basis, self.integral_approximation):
             control.currentIndexChanged.connect(self._basis_or_approximation_changed)
         self.job.currentIndexChanged.connect(self._job_changed)
@@ -533,23 +532,16 @@ class MainWindow(QMainWindow):
         self.inspector_dock = self._dock(tr("Properties and settings"), scroll, Qt.DockWidgetArea.RightDockWidgetArea)
 
     def _set_family_methods(self, family, method=None):
-        names = METHOD_GROUPS[family]
-        with QSignalBlocker(self.method):
-            self.method.clear()
-            self.method.addItems(list(names))
-            if method is not None:
-                self.method.setCurrentText(method)
-            elif "B3LYP" in names:
-                self.method.setCurrentText("B3LYP")
+        self._fill_options(self.method, METHOD_GROUPS[family], method or "B3LYP", label=method_spelling)
 
     @staticmethod
-    def _fill_options(control, choices, selected, *, optional=False):
+    def _fill_options(control, choices, selected, *, optional=False, label=str):
         with QSignalBlocker(control):
             control.clear()
             if optional:
                 control.addItem(tr("Automatic"), None)
             for value in choices:
-                control.addItem(tr("Automatic") if value == "Auto" else value, value)
+                control.addItem(tr("Automatic") if value == "Auto" else label(value), value)
             index = control.findData(selected)
             if index >= 0:
                 control.setCurrentIndex(index)
@@ -561,7 +553,7 @@ class MainWindow(QMainWindow):
         self.method_form.setRowVisible(control, len(choices) > 1)
 
     def _refresh_basis_options(self, spec=None):
-        method = self.method.currentText()
+        method = self.method.currentData()
         basis = self.basis.currentData()
         approximation = self.integral_approximation.currentData()
         self._set_auto_option("relativity", scalar_options(method, basis), spec)
@@ -581,7 +573,8 @@ class MainWindow(QMainWindow):
 
     def _fill_solvents(self, selected, *, custom=False):
         choices = SOLVENTS.get(self.solvation_model.currentData(), ())
-        self._fill_options(self.solvent, choices, selected.lower() if selected else "water")
+        self._fill_options(self.solvent, choices, selected.lower() if selected else "water",
+                           label=SOLVENT_LABELS.__getitem__)
         if self.solvation_model.currentData() == "DDCOSMO":
             with QSignalBlocker(self.solvent):
                 self.solvent.addItem(tr("Custom dielectric constant (%xtb EPSILON)"), None)
@@ -594,7 +587,7 @@ class MainWindow(QMainWindow):
         self._settings_changed()
 
     def _set_job_options(self, spec=None):
-        method = self.method.currentText()
+        method = self.method.currentData()
         job = self.job.currentData()
         selected = spec.opt_convergence if spec else self.opt_convergence.currentData()
         levels = opt_convergence_options(job)
@@ -607,7 +600,7 @@ class MainWindow(QMainWindow):
         selected = spec.solvation_model if spec else self.solvation_model.currentData()
         custom = ((spec.solvation_model == "DDCOSMO" and spec.solvent is None) if spec else
                   self.solvation_model.currentData() == "DDCOSMO" and self.solvent.currentData() is None)
-        self._fill_options(self.solvation_model, models, selected)
+        self._fill_options(self.solvation_model, models, selected, label=MODEL_LABELS.__getitem__)
         self.solvation_model.setItemText(0, tr("Gas phase"))
         self.method_form.setRowVisible(self.solvation_model, len(models) > 1)
         self._fill_solvents(spec.solvent if spec else self.solvent.currentData(), custom=custom)
@@ -622,7 +615,7 @@ class MainWindow(QMainWindow):
         self._settings_changed()
 
     def _set_method_options(self, job_type, basis, spec=None):
-        method = self.method.currentText()
+        method = self.method.currentData()
         preset = METHODS[method]
         self.method_form.setRowVisible(self.active_electrons, method in ACTIVE_SPACE_METHODS)
         self.method_form.setRowVisible(self.active_orbitals, method in ACTIVE_SPACE_METHODS)
@@ -661,7 +654,7 @@ class MainWindow(QMainWindow):
         dialog = QInputDialog(self)
         dialog.setWindowTitle(tr("Find method"))
         dialog.setLabelText(tr("Method name or alias"))
-        dialog.setComboBoxItems(list(METHODS))
+        dialog.setComboBoxItems([method_spelling(name) for name in METHODS])
         dialog.setComboBoxEditable(True)
         dialog.setOkButtonText(tr("Selection"))
         dialog.setCancelButtonText(tr("Cancel"))
@@ -685,7 +678,7 @@ class MainWindow(QMainWindow):
             return
         self.workspace_tabs.setCurrentWidget(self.input_page)
         self.inspector_dock.show()
-        if method != self.method.currentText():
+        if method != self.method.currentData():
             family = METHODS[method].family
             with QSignalBlocker(self.method_group):
                 self.method_group.setCurrentIndex(self.method_group.findData(family))
@@ -748,7 +741,8 @@ class MainWindow(QMainWindow):
         self.active_electrons.setValue(spec.active_electrons or 0)
         self.active_orbitals.setValue(spec.active_orbitals or 0)
         self.nroots.setValue(spec.nroots or 5)
-        self.reference_functional.setCurrentText(spec.reference_functional or "B3LYP")
+        reference = self.reference_functional.findData(spec.reference_functional or "B3LYP")
+        self.reference_functional.setCurrentIndex(reference)
         self.electron_channel.setCurrentIndex(max(0, self.electron_channel.findData(spec.electron_channel)))
         for control, value in [(self.charge, molecule.charge), (self.multiplicity, molecule.multiplicity),
                                (self.cores, spec.cores), (self.maxcore, spec.maxcore_mb)]:
@@ -1111,7 +1105,7 @@ class MainWindow(QMainWindow):
             self.validation.setToolTip("")
             self.export_button.setEnabled(False)
             return ""
-        method = self.method.currentText()
+        method = self.method.currentData()
         job_type = self.job.currentData()
         has_channel = method in ELECTRON_CHANNEL_METHODS and self.multiplicity.value() > 1
         self.method_form.setRowVisible(self.electron_channel, has_channel)
@@ -1138,7 +1132,7 @@ class MainWindow(QMainWindow):
                 active_electrons=(self.active_electrons.value() or None) if active else None,
                 active_orbitals=(self.active_orbitals.value() or None) if active else None,
                 nroots=self.nroots.value() if excited else None,
-                reference_functional=self.reference_functional.currentText() if method in REFERENCE_FUNCTIONAL_METHODS else None,
+                reference_functional=self.reference_functional.currentData() if method in REFERENCE_FUNCTIONAL_METHODS else None,
                 block_options=tuple(item for item in self.session.calculation.block_options
                                     if self.session.calculation.method == method and item.block == "freq"
                                     and (item.block, item.key) in self.block_options.drafts),

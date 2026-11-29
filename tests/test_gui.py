@@ -11,7 +11,7 @@ from orcaview.core._state_methods import ROCIS_METHODS, SPIN_FLIP_METHODS
 from orcaview.core.integrals import auxiliary_options, basis_options, grid_options, integral_options, scalar_options
 from orcaview.core.methods import (
     ACTIVE_SPACE_METHODS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, METHODS,
-    METHOD_GROUPS, REFERENCE_FUNCTIONAL_METHODS, dispersion_options, frozen_core_options, pno_options, reference_options,
+    METHOD_GROUPS, REFERENCE_FUNCTIONAL_METHODS, dispersion_options, frozen_core_options, method_spelling, pno_options, reference_options,
 )
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -471,10 +471,12 @@ class GuiTests(unittest.TestCase):
         window.basis.setCurrentText("def2-TZVP")
         for family, names in METHOD_GROUPS.items():
             window.method_group.setCurrentText(family)
-            self.assertEqual(tuple(window.method.itemText(i) for i in range(window.method.count())), names)
+            self.assertEqual(tuple(window.method.itemData(i) for i in range(window.method.count())), names)
+            self.assertEqual([window.method.itemText(i) for i in range(window.method.count())],
+                             [method_spelling(name) for name in names])
             for name in names:
                 with self.subTest(method=name):
-                    window.method.setCurrentText(name)
+                    window.method.setCurrentText(method_spelling(name))
                     window.multiplicity.setValue(3 if name in SPIN_FLIP_METHODS or name in ROCIS_METHODS else 1)
                     preset = METHODS[name]
                     if name in ACTIVE_SPACE_METHODS:
@@ -503,7 +505,7 @@ class GuiTests(unittest.TestCase):
         window.basis.setCurrentText("def2-TZVPP")
         fixed_method = next(name for name, preset in METHODS.items() if not preset.uses_orbital_basis)
         window.method_group.setCurrentText(METHODS[fixed_method].family)
-        window.method.setCurrentText(fixed_method)
+        window.method.setCurrentText(method_spelling(fixed_method))
         window.job.setCurrentIndex(window.job.findData("SP"))
         expected = window.session.calculation
         with TemporaryDirectory() as directory:
@@ -516,7 +518,7 @@ class GuiTests(unittest.TestCase):
                     reopened.open_project()
                 self.assertFalse(reopened.dirty)
                 self.assertEqual(reopened.session.calculation, expected)
-                self.assertEqual(reopened.method.currentText(), fixed_method)
+                self.assertEqual(reopened.method.currentText(), method_spelling(fixed_method))
                 self.assertEqual(reopened.job.currentData(), "SP")
                 self.assertFalse(reopened.basis.isEnabled())
                 reopened.method_group.setCurrentText(METHODS["B3LYP"].family)
@@ -532,7 +534,7 @@ class GuiTests(unittest.TestCase):
             for name in sorted(set(ACTIVE_SPACE_METHODS) | set(EXCITED_STATE_METHODS)):
                 with self.subTest(method=name):
                     window.method_group.setCurrentText(METHODS[name].family)
-                    window.method.setCurrentText(name)
+                    window.method.setCurrentText(method_spelling(name))
                     window.multiplicity.setValue(3 if name in SPIN_FLIP_METHODS or name in ROCIS_METHODS else 1)
                     self.assertEqual(window.job.currentData(), "SP")
                     active = name in ACTIVE_SPACE_METHODS
@@ -592,7 +594,7 @@ class GuiTests(unittest.TestCase):
             for slot, (method, basis, approximation) in cases.items():
                 with self.subTest(slot=slot):
                     window.method_group.setCurrentText(METHODS[method].family)
-                    window.method.setCurrentText(method)
+                    window.method.setCurrentText(method_spelling(method))
                     window.job.setCurrentIndex(window.job.findData("SP"))
                     window.basis.setCurrentText(basis)
                     window.integral_approximation.setCurrentIndex(window.integral_approximation.findData(approximation))
@@ -674,7 +676,7 @@ class GuiTests(unittest.TestCase):
 
         method = next(iter(ELECTRON_CHANNEL_METHODS))
         window.method_group.setCurrentText(METHODS[method].family)
-        window.method.setCurrentText(method)
+        window.method.setCurrentText(method_spelling(method))
         self.assertFalse(window.electron_channel.isVisible())
         window.charge.setValue(1)
         window.multiplicity.setValue(2)
@@ -691,7 +693,7 @@ class GuiTests(unittest.TestCase):
         self.assertIsNone(window.session.calculation.electron_channel)
         method = "DLPNO-CCSD(T)"
         window.method_group.setCurrentText(METHODS[method].family)
-        window.method.setCurrentText(method)
+        window.method.setCurrentText(method_spelling(method))
         self.assertEqual(tuple(window.pno_preset.itemData(i) for i in range(window.pno_preset.count())),
                          pno_options(method))
         window.pno_preset.setCurrentIndex(window.pno_preset.findData("TightPNO"))
@@ -742,7 +744,7 @@ class GuiTests(unittest.TestCase):
 
     def test_relativistic_basis_drives_hamiltonian_options(self):
         window = self.window
-        method = window.method.currentText()
+        method = window.method.currentData()
         basis = next(name for name in basis_options(method) if "X2C" in scalar_options(method, name))
         window.basis.setCurrentText(basis)
         self.assertTrue(window.relativity.isVisible())

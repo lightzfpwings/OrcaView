@@ -9,7 +9,7 @@ from orcaview.application.session import Session
 from orcaview.core.block_options import BlockOverride, available_options
 from orcaview.core.manual import lookup
 from orcaview.core.models import CalculationSpec
-from orcaview.core.solvation import SOLVENTS, solvation_input
+from orcaview.core.solvation import SOLVENT_LABELS, SOLVENTS, solvation_input
 from orcaview.orca.input import freeze_input, render_input
 from orcaview.orca.output import parse_output
 
@@ -52,12 +52,31 @@ class ManualCalculationTests(unittest.TestCase):
                 with self.subTest(name=name, solvent=solvent):
                     words, lines = solvation_input(CalculationSpec(method=name, solvation_model=model, solvent=solvent))
                     if lines:
-                        self.assertIn('"' + solvent + '"', " ".join(lines))
+                        spelling = SOLVENT_LABELS[solvent] if model in ("SMD", "CPCM") else solvent
+                        self.assertIn('"' + spelling + '"', " ".join(lines))
                     else:
                         self.assertRegex(words[0], r"^[A-Z]+\([^\s()]+\)$")
         self.assertNotIn("phenol", SOLVENTS["SMD"])
         self.assertIn("phenol", SOLVENTS["CPCM"])
         self.assertIn("sulfolane", SOLVENTS["SMD"])
+        self.assertEqual({label.lower() for label in SOLVENT_LABELS.values()}, set().union(*SOLVENTS.values()))
+
+    def test_solvent_spelling_preserves_formulas_and_chemical_locants(self):
+        for key, label in (("water", "Water"), ("ethyl acetate", "Ethyl acetate"), ("dmso", "DMSO"),
+                           ("ch2cl2", "CH2Cl2"), ("c2cl4", "C2Cl4"), ("mecn", "MeCN"), ("phno2", "PhNO2"),
+                           ("1,4-dioxane", "1,4-Dioxane"), ("n,n-dimethylformamide", "N,N-dimethylformamide"),
+                           ("tetrahydrothiophene-s,s-dioxide", "Tetrahydrothiophene-S,S-dioxide"),
+                           ("n-hexane", "n-hexane"), ("p-xylene", "p-xylene"), ("cis-decalin", "cis-decalin")):
+            with self.subTest(key=key):
+                self.assertEqual(SOLVENT_LABELS[key], label)
+                words, lines = solvation_input(CalculationSpec(solvation_model="SMD", solvent=key.swapcase()))
+                if " " in key:
+                    self.assertIn(f'  SMDsolvent "{label}"', lines)
+                else:
+                    self.assertEqual(words, (f"SMD({label})",))
+        spec = CalculationSpec(method="Native-GFN2-xTB", solvation_model="ALPB", solvent="Carbon disulfide")
+        self.assertEqual(solvation_input(spec)[0], ("ALPB(CS2)",))
+        self.assertIn('  ALPBSOLVENT "carbon disulfide"', solvation_input(replace(spec, method="GFN2-xTB"))[1])
 
     def test_solvated_schema6_freeze_and_derivative_fields(self):
         session = Session()
@@ -67,7 +86,7 @@ class ManualCalculationTests(unittest.TestCase):
         rendered = session.input_text()
         self.assertIn("Freq", rendered.splitlines()[1].split())
         self.assertEqual(rendered.count("%cpcm"), 1)
-        self.assertIn('SMDsolvent "formic acid"', rendered)
+        self.assertIn('SMDsolvent "Formic acid"', rendered)
         self.assertIn("  SMD18 true", rendered)
         self.assertNotIn(("freq", "Increment"), [(o.block, o.key) for o in available_options(spec)])
         self.assertEqual(freeze_input(session.document.head, spec).input_text, rendered)

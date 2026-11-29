@@ -13,10 +13,10 @@ from orcaview.core.block_options import available_options, validated_block_value
 from orcaview.core.integrals import auxiliary_options, basis_options, integral_options
 from orcaview.core.methods import (ACTIVE_SPACE_METHODS, ALL_JOBS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, METHODS,
                                    METHOD_GROUPS, REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS,
-                                   canonical_method, dispersion_options, frozen_core_options, opt_convergence_options, pno_options,
+                                   canonical_method, dispersion_options, frozen_core_options, method_spelling, opt_convergence_options, pno_options,
                                    reference_options)
 from orcaview.core.models import CalculationSpec
-from orcaview.core.solvation import SOLVENTS, solvation_options
+from orcaview.core.solvation import MODEL_LABELS, SOLVENT_LABELS, SOLVENTS, solvation_options
 from orcaview.orca.output import parse_output
 
 
@@ -61,7 +61,7 @@ def main(argv=None) -> int:
                 if args.blocks:
                     raise ValueError("--blocks requires a method, for example orcaview methods B3LYP --blocks")
                 for family, names in METHOD_GROUPS.items():
-                    print(f"{family}  " + ", ".join(names))
+                    print(f"{family}  " + ", ".join(method_spelling(name) for name in names))
             else:
                 from orcaview.core.integrals import grid_options, scalar_options
                 name = canonical_method(args.method)
@@ -77,9 +77,9 @@ def main(argv=None) -> int:
                 models = solvation_options(name, args.job)
                 if args.solvation not in models or (args.solvent is not None and args.solvent.lower() not in SOLVENTS.get(args.solvation, ())):
                     raise ValueError("Incompatible method, job, solvent model or solvent name")
-                print("Solvent model  " + ", ".join(models))
+                print("Solvent model  " + ", ".join(MODEL_LABELS[model] for model in models))
                 if args.solvation in SOLVENTS:
-                    print("Solvent  " + ", ".join(SOLVENTS[args.solvation]))
+                    print("Solvent  " + ", ".join(SOLVENT_LABELS[key] for key in SOLVENTS[args.solvation]))
                 spec = CalculationSpec(method=name, job_type=args.job, basis=basis, integral_approximation=args.ri,
                                        nroots=5 if name in EXCITED_STATE_METHODS else None,
                                        solvation_model=args.solvation, solvent=args.solvent,
@@ -103,7 +103,7 @@ def main(argv=None) -> int:
                 if name in EXCITED_STATE_METHODS:
                     print("Number of roots  --nroots")
                 if name in REFERENCE_FUNCTIONAL_METHODS:
-                    print("Reference functional  " + ", ".join(RESPONSE_FUNCTIONALS))
+                    print("Reference functional  " + ", ".join(method_spelling(value) for value in RESPONSE_FUNCTIONALS))
                 if name in ELECTRON_CHANNEL_METHODS:
                     print("Open-shell electron channel  --electron-channel alpha or beta")
                 if args.blocks:

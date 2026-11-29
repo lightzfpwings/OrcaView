@@ -24,6 +24,12 @@
 - **频率**。普通 HF/DFT、D3/D4 校正及目录中的六种 3c 方法默认生成 `Freq`。对支持解析 Hessian 的 HF/DFT，加上默认表面的 C-PCM 或 SMD 仍生成 `Freq`。MP2、双杂化、含 VV10 非局域项的泛函等使用 `NumFreq`。旧项目中显式设置的数值位移参数会继续生效。[振动频率](https://orca-manual.mpi-muelheim.mpg.de/contents/structurereactivity/frequencies.html) · [MP2 梯度与 Hessian](https://orca-manual.mpi-muelheim.mpg.de/contents/modelchemistries/MP2.html) · [非局域色散](https://orca-manual.mpi-muelheim.mpg.de/contents/modelchemistries/dispersioncorrections.html) · [隐式溶剂](https://orca-manual.mpi-muelheim.mpg.de/contents/essentialelements/solvationmodels.html)
 - **相对论**。专用轨道基组会带入 ZORA、DKH2 或 X2C，并匹配辅助基组。X2C 基组还可显式选择 DLU-X2C。DKH2 和 ZORA 在 ORCA 默认的单中心近似下支持解析 Hessian。[标量相对论](https://orca-manual.mpi-muelheim.mpg.de/contents/essentialelements/relativistic.html)
 
+## 关键词的大小写
+
+方法菜单、输入预览和导出使用相同的泛函拼写，例如 `revPBE`、`r2SCAN`、`TPSSh` 和 `LibXC(revPBE)`。输入预览和命令行都接受旧版的大写写法。[ORCA 泛函表](https://www.faccts.de/docs/orca/6.1/manual/contents/modelchemistries/DensityFunctionalTheory.html)
+
+SMD 和 C-PCM 溶剂列表中，普通名称以大写字母开头，例如 `Water` 和 `Formic acid`。缩写、分子式和化学前缀按习惯书写，例如 `DMSO`、`CH2Cl2` 和 `n-hexane`。选择水时，SMD 输入显示 `SMD(Water)`。选择甲酸时，程序在 `%cpcm` 块中写入 `SMDsolvent "Formic acid"`。外部 xTB 接口继续接收小写溶剂标识。[ORCA 溶剂表与 SMD 输入](https://www.faccts.de/docs/orca/6.1/manual/contents/essentialelements/solvationmodels.html)
+
 ## 6.1.1 双版手册
 
 “帮助 → ORCA 6.1.1 计算手册…”同时提供网页定位和 PDF 物理页。溶剂模型和溶剂名按选定方法筛选。标准 HF/DFT 的过渡态优化使用 OptTS，内禀反应坐标使用 IRC。带溶剂或这两种新作业的项目保存为 schema 6。详细的覆盖范围、手册歧义和原生工作流见[版本核对记录](research/ORCA611_AUDIT.md)。

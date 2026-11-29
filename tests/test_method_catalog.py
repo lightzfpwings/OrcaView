@@ -96,7 +96,8 @@ class MethodCatalogTests(unittest.TestCase):
         new = replace(old, reference_functional="BHANDHLYP")
         self.assertFalse(has_advanced_settings(old))
         self.assertTrue(has_advanced_settings(new))
-        self.assertIn("! BHANDHLYP def2-SVP SP", render_input(self.geometry.molecule, new))
+        self.assertIn("! BHandHLYP def2-SVP SP", render_input(self.geometry.molecule, new))
+        self.assertIn("! SCS-wB88PP86 def2-SVP def2-SVP/C SP", preview("TDA-SCS-WB88PP86", nroots=3))
 
     def test_multireference_reference_roots_differ_from_response_roots(self):
         params = dict(active_electrons=2, active_orbitals=2)

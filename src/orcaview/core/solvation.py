@@ -1,15 +1,29 @@
 """ORCA 6.1.1 §§2.13 and 3.5. Model availability and named solvent input."""
 
+import re
+
 from ._solvents import SOLVENT_ROWS
 from ._advanced_methods import LIBXC_PURE, LIBXC_HYBRID
 from ._block_catalog import uses_numerical_frequencies
 from ._dft_methods import DFT_METHOD_GROUPS
 from .methods import DISPERSION_RECIPES
 
-MODELS = ("CPCM", "SMD", "ALPB", "DDCOSMO", "CPCMX")
+MODEL_LABELS = {"Gas": "Gas", "CPCM": "C-PCM", "SMD": "SMD", "ALPB": "ALPB",
+                "DDCOSMO": "ddCOSMO", "CPCMX": "CPCM-X"}
+MODELS = tuple(model for model in MODEL_LABELS if model != "Gas")
 _flags = {name: set(flags.split()) for name, flags in (row.split("|") for row in SOLVENT_ROWS)}
 SOLVENTS = {model: tuple(name for name in ("water", *sorted(_flags.keys() - {"water"}))
                          if model in _flags[name]) for model in MODELS}
+# Preserve chemical prefixes and locants. A numeric prefix can precede the
+# first letter, as in 1,4-Dioxane. The audited lookup keys stay lowercase.
+_LOWER_PREFIXES = ("a-", "n-", "m-", "o-", "p-", "cis-", "trans-", "sec-", "tert-")
+SOLVENT_LABELS = {name: name if name.startswith(_LOWER_PREFIXES) else
+                  re.sub("[a-z]", lambda match: match[0].upper(), name, count=1) for name in _flags}
+SOLVENT_LABELS.update({name.lower(): name for name in (
+    "H2O", "DMSO", "DMF", "DCM", "THF", "CH2Cl2", "CHCl3", "CCl4", "C2Cl4", "CH3CN", "CS2",
+    "MeCN", "MeNO2", "PhNO2", "N,N-dimethylacetamide", "N,N-dimethylformamide",
+    "N-methylaniline", "N-methylformamide", "Tetrahydrothiophene-S,S-dioxide",
+)})
 _SCF = {name for _, group in DFT_METHOD_GROUPS for name, profile in group
         if profile in ("standard", "numeric-freq")}
 _SCF.update(f"LibXC({name})" for name in (LIBXC_PURE + " " + LIBXC_HYBRID).split())
@@ -57,20 +71,24 @@ def solvation_input(spec):
         return (), ()
     if model == "DDCOSMO" and spec.solvent is None:
         return (), ("%xtb", "  DODDCOSMO true", "end")
-    solvent = spec.solvent.lower()
-    if " " not in solvent and "(" not in solvent:
+    key = spec.solvent.lower()
+    # The external xTB interface receives solvent identifiers of its own.
+    external_xtb = model in ("ALPB", "DDCOSMO", "CPCMX") and not spec.method.startswith("Native-")
+    if model == "ALPB":
+        if key == "octanol(wet)":
+            key = "woctanol"
+        elif not external_xtb:
+            # Native ALPB requires a single-token name (table 2.56).
+            key = {"carbon disulfide": "cs2", "diethyl ether": "diethylether",
+                   "ethyl acetate": "ethylacetate"}.get(key, key)
+    solvent = key if external_xtb else SOLVENT_LABELS[key]
+    if " " not in key and "(" not in key:
         return (f"{model}({solvent})",), ()
     # Keep multi-word names and embedded parentheses out of the ! tokenizer.
     if model == "CPCM":
         return ("CPCM",), ("%cpcm", f'  solvent "{solvent}"', "end")
     if model == "SMD":
         return ("CPCM",), ("%cpcm", "  smd true", f'  SMDsolvent "{solvent}"', "end")
-    if model == "ALPB" and solvent == "octanol(wet)":
-        return ("ALPB(woctanol)",), ()
-    if model == "ALPB" and spec.method.startswith("Native-"):
-        # Table 2.56 gives a single-token alias for every native ALPB solvent.
-        alias = {"carbon disulfide": "cs2", "diethyl ether": "diethylether", "ethyl acetate": "ethylacetate"}[solvent]
-        return (f"ALPB({alias})",), ()
     return (), ("%xtb", f"  DO{model} true", f'  {model}SOLVENT "{solvent}"', "end")
 
 

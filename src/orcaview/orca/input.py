@@ -14,7 +14,7 @@ from ..core._validation import Versioned
 from ..core.block_options import validated_block_values
 from ..core._advanced_methods import advanced_input
 from ..core.integrals import orbital_and_aux_input
-from ..core.methods import DISPERSION_RECIPES, METHODS
+from ..core.methods import DISPERSION_RECIPES, METHODS, method_spelling
 from ..core._state_methods import (
     ACTIVE_SPACE_METHODS, EXCITED_STATE_METHODS, state_keywords_and_block, validate_state_system,
 )
@@ -82,6 +82,7 @@ def _render_input(
         if value in spellings:
             options += (spellings[value],)
             del overrides[key]
+    method_keywords = " ".join(method_spelling(word) for word in method_keywords.split())
     solvent_words, solvent_block = solvation_input(spec)
     keywords = "! " + preset.keywords(options + solvent_words, spec.job_type, method_keywords,
                                       numerical_frequency=uses_numerical_frequencies(spec),

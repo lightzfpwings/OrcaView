@@ -6,11 +6,11 @@ from dataclasses import fields, replace
 from orcaview.core.block_options import BlockOverride, available_options, parse_option_value
 from orcaview.core.integrals import basis_options
 from orcaview.core.methods import (
-    ALL_JOBS, EXCITED_STATE_METHODS, METHODS, PNO_PRESETS, REFERENCE_FUNCTIONAL_METHODS, canonical_method,
-    inherited_opt_convergence, opt_convergence_options,
+    ALL_JOBS, EXCITED_STATE_METHODS, METHODS, PNO_PRESETS, REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS,
+    canonical_method, inherited_opt_convergence, opt_convergence_options,
 )
 from orcaview.core.models import CalculationSpec, SCF_CONVERGENCE
-from orcaview.core.solvation import MODELS
+from orcaview.core.solvation import MODEL_LABELS
 
 
 def _preset_spelling(choices):
@@ -42,9 +42,12 @@ def approximation_flags(parser, *, inherit=False):
     for name in ("dispersion", "relativity", "wavefunction", "frozen-core"):
         parser.add_argument("--" + name, default=default)
     parser.add_argument("--grid", "--integration-grid", dest="integration_grid" if inherit else "grid", default=default)
-    parser.add_argument("--solvation", dest="solvation_model" if inherit else "solvation", choices=("Gas", *MODELS),
+    models = {name.casefold(): key for key, label in MODEL_LABELS.items() for name in (key, label)}
+    parser.add_argument("--solvation", dest="solvation_model" if inherit else "solvation", choices=tuple(MODEL_LABELS),
+                        type=lambda name: models.get(name.casefold(), name),
+                        metavar="{" + ",".join(MODEL_LABELS.values()) + "}",
                         default=argparse.SUPPRESS if inherit else "Gas")
-    parser.add_argument("--solvent", default=argparse.SUPPRESS if inherit else None)
+    parser.add_argument("--solvent", type=str.lower, default=argparse.SUPPRESS if inherit else None)
 
 
 def calculation_flags(parser):
@@ -53,8 +56,9 @@ def calculation_flags(parser):
     parser.add_argument("--method", default=argparse.SUPPRESS, help="Run 'orcaview methods' for supported methods")
     parser.add_argument("--basis", default=argparse.SUPPRESS)
     parser.add_argument("--ri", "--integral-approximation", dest="integral_approximation", default=argparse.SUPPRESS)
-    for name in ("aux-j", "aux-jk", "aux-c", "cabs", "reference-functional"):
+    for name in ("aux-j", "aux-jk", "aux-c", "cabs"):
         parser.add_argument("--" + name, default=argparse.SUPPRESS)
+    parser.add_argument("--reference-functional", type=_preset_spelling(RESPONSE_FUNCTIONALS), default=argparse.SUPPRESS)
     parser.add_argument("--scf-convergence", type=_preset_spelling(("Auto", *SCF_CONVERGENCE)), default=argparse.SUPPRESS)
     parser.add_argument("--electron-channel", choices=("alpha", "beta"), default=argparse.SUPPRESS)
     for name in ("active-electrons", "active-orbitals", "nroots", "charge", "multiplicity"):

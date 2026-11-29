@@ -125,6 +125,29 @@ for family, entries in _ALL_GROUPS:
     for name, profile in entries:
         METHODS[name] = MethodPreset(name, family, *_PROFILES[profile])
 
+# Scientific names from the DFT tables (§3.3), in the ASCII spelling that can
+# also be pasted into an ORCA input. Project identifiers predate these labels.
+_FUNCTIONAL_CASE = (
+    "mPWPW mPWLYP mPW1PW mPW1LYP mPW2PLYP mPW2-PLYP revPBE revPBE0 revPBE38 revTPSS revTM BHandHLYP TPSSh "
+    "rSCAN r2SCAN r2SCANh r2SCAN0 r2SCAN38 r2SCAN50 r2SCAN-3c r2SCAN-D4 r2SCAN-CIDH r2SCAN-QIDH "
+    "r2SCAN0-2 r2SCAN0-DH SOS1-r2SCAN-CIDH SOS1-r2SCAN-QIDH SOS1-r2SCAN0-2 SOS1-r2SCAN0-DH "
+    "Pr2SCAN50 Pr2SCAN69 kPr2SCAN wPr2SCAN50 wr2SCAN "
+    "revDSD-PBEP86/2021 revDOD-PBEP86/2021 revDSD-PBEP86-D4/2021 revDOD-PBEP86-D4/2021 "
+    "wB97 wB97X wB97X-2 wB97X-3c wB97X-V wB97X-D3 wB97X-D3BJ wB97X-D4 wB97X-D4rev "
+    "wB97M-V wB97M-D3BJ wB97M-D4 wB97M-D4rev wB2PLYP wB2GP-PLYP wB88PP86 wPBEPP86 "
+    "SCS/SOS-wB2PLYP SCS-wB2GP-PLYP SOS-wB2GP-PLYP SCS-wB88PP86 SOS-wB88PP86 SCS-wPBEPP86 SOS-wPBEPP86"
+).split()
+_METHOD_CASE = {name.upper(): name for functional in _FUNCTIONAL_CASE
+                for name in (functional, f"LibXC({functional})", f"DLPNO-{functional}")}
+_METHOD_CASE["SF-TDA-BHANDHLYP"] = "SF-TDA-BHandHLYP"
+for name, functional in DOUBLE_HYBRID_RESPONSE.items():
+    _METHOD_CASE[name] = name.removesuffix(functional) + _METHOD_CASE.get(functional, functional)
+
+
+def method_spelling(name: str) -> str:
+    return _METHOD_CASE.get(name.upper(), name)
+
+
 # Schema 1–3 readers know this subset of the catalog and the original three bases.
 EARLIER_METHODS = frozenset(name for _, entries in DFT_METHOD_GROUPS + _DISPERSION_GROUP + OTHER_METHOD_GROUPS
                             for name, _ in entries) | {"CIS", "TD-DFT", "TDA-DFT", "CASSCF", "SC-NEVPT2"}

@@ -17,6 +17,38 @@ from orcaview.orca.input import freeze_input, render_input
 
 
 class PreviewTextTests(unittest.TestCase):
+    def test_keyword_case_in_preview_catalog_cli_and_saved_settings(self):
+        session = Session()
+        text = session.apply_input_preview(session.input_text().replace("B3LYP", "r2sCaN Smd(dMsO)"))
+        self.assertIn("r2SCAN", text)
+        self.assertIn("SMD(DMSO)", text)
+        self.assertEqual((session.calculation.method, session.calculation.solvent), ("R2SCAN", "dmso"))
+        self.assertEqual(Session().apply_input_preview(text), text)
+        native = freeze_input(session.document.head, session.calculation)
+        self.assertEqual(native.input_text, text)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "project.oview.json"
+            save_project(session, path)
+            data = json.loads(path.read_text())
+            data["software_version"] = "0.1.0a85"
+            data["calculation"]["solvent"] = "DmSo"
+            path.write_text(json.dumps(data))
+            saved = load_project(path)
+            self.assertEqual(saved.input_text(), text)
+            with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(main(["preview", str(path), "--method", "LibXC(revPBE)", "--solvation", "C-PCM",
+                                       "--solvent", "ch2CL2"]), 0)
+            self.assertIn("LibXC(revPBE)", stdout.getvalue())
+            self.assertIn("CPCM(CH2Cl2)", stdout.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(main(["methods", "GFN2-xTB", "--solvation", "ddCOSMO", "--solvent", "Water"]), 0)
+        self.assertIn("ddCOSMO, CPCM-X", stdout.getvalue())
+        self.assertIn("Solvent  Water,", stdout.getvalue())
+        self.assertIn("CH2Cl2", stdout.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(main(["preview", "--method", "TD-DFT", "--reference-functional", "revPBE"]), 0)
+        self.assertIn("revPBE", stdout.getvalue())
+
     def test_geometry_presets_set_the_job_and_preserve_explicit_opt_and_block_settings(self):
         cases = (
             ("loose opt", "OPT", "LooseOpt", "LooseOpt"),
