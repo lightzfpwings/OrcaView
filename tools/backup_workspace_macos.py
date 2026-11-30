@@ -16,7 +16,7 @@ DEFAULT_DESTINATION = Path.home() / "Library/Application Support/OrcaView/Worksp
 CACHE_DIRECTORIES = {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
 
 
-def workspace_paths(root, *, exclude=False):
+def workspace_paths(root, *, exclude=False, follow_dist=False):
     def visit(directory):
         for path in sorted(directory.iterdir()):
             rel = path.relative_to(root)
@@ -29,7 +29,7 @@ def workspace_paths(root, *, exclude=False):
                 if rel.parts[0] != "dist" and path.name in CACHE_DIRECTORIES:
                     continue
             yield rel
-            if not path.is_symlink() and path.is_dir():
+            if (not path.is_symlink() or (follow_dist and rel.parts == ("dist",))) and path.is_dir():
                 yield from visit(path)
     return list(visit(root))
 
@@ -62,10 +62,32 @@ def git_state():
             git("diff", "--cached", "--no-ext-diff", "--binary", "--full-index", "HEAD"))
 
 
+def configured_destination():
+    try:
+        path = git("config", "--local", "--path", "--get", "orcaview.backupDirectory").rstrip(b"\n")
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode != 1:
+            raise
+        return DEFAULT_DESTINATION
+    return Path(os.fsdecode(path)) if path else DEFAULT_DESTINATION
+
+
 def backup(destination):
     destination = destination.expanduser().resolve()
+    volumes = Path("/Volumes")
+    if volumes in destination.parents:
+        volume = volumes / destination.relative_to(volumes).parts[0]
+        if not volume.is_mount():
+            raise ValueError(f"The backup volume is not mounted at {volume}.")
     if destination.is_relative_to(ROOT):
         raise ValueError("Choose a backup destination outside the checkout.")
+    dist = ROOT / "dist"
+    linked_dist = dist.resolve(strict=True) if dist.is_symlink() and dist.is_dir() else None
+    if linked_dist is not None:
+        if linked_dist.is_relative_to(ROOT) or ROOT.is_relative_to(linked_dist):
+            raise ValueError("A linked dist must be a separate directory outside the checkout.")
+        if destination.is_relative_to(linked_dist):
+            raise ValueError("Choose a backup destination outside the linked dist directory.")
     destination.mkdir(mode=0o700, parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".creating-", dir=destination) as work:
         work = Path(work)
@@ -77,13 +99,17 @@ def backup(destination):
         if state[2]:
             (ready / "index.patch").write_bytes(state[2])
         archive = ready / "workspace.tar.gz"
-        paths = workspace_paths(ROOT, exclude=True)
+        follow_dist = linked_dist is not None
+        paths = workspace_paths(ROOT, exclude=True, follow_dist=follow_dist)
+        # The final `/.` makes bsdtar archive the dist directory without following links inside it.
+        entries = (b"./dist/.\0" if follow_dist and path.parts == ("dist",) else b"./" + os.fsencode(path) + b"\0"
+                   for path in paths)
         subprocess.run(["/usr/bin/tar", "-czf", archive, "--format", "pax", "--no-recursion",
                         "--null", "-T", "-"], cwd=ROOT, check=True,
-                       input=b"".join(b"./" + os.fsencode(p) + b"\0" for p in paths))
+                       input=b"".join(entries))
 
         # Verify from the finished artifacts, independently of the checkout's Git objects.
-        with TemporaryDirectory(prefix="orcaview-restore-check-") as check:
+        with TemporaryDirectory(prefix="restore-check-", dir=work) as check:
             check = Path(check)
             mirror = check / "history.git"
             git("clone", "--quiet", "--mirror", str(bundle), str(mirror))
@@ -91,10 +117,14 @@ def backup(destination):
             restored = check / "workspace"
             restored.mkdir()
             subprocess.run(["/usr/bin/tar", "-xpf", archive, "--no-fflags", "-C", restored], check=True)
-            if paths != workspace_paths(restored) or paths != workspace_paths(ROOT, exclude=True):
+            if linked_dist is not None and (not dist.is_symlink() or dist.resolve(strict=True) != linked_dist):
+                raise ValueError("The dist link changed during the backup. Run the backup again.")
+            current_paths = workspace_paths(ROOT, exclude=True, follow_dist=follow_dist)
+            if paths != workspace_paths(restored) or paths != current_paths:
                 raise ValueError("Workspace file list changed or the archive is incomplete. Run the backup again.")
             for path in paths:
-                if file_record(ROOT / path) != file_record(restored / path):
+                source = linked_dist if follow_dist and path.parts == ("dist",) else ROOT / path
+                if file_record(source) != file_record(restored / path):
                     raise ValueError(f"Contents, mode or symlink mismatch: {path}")
             if git_state() != state:
                 raise ValueError("Git references or staged changes changed during the backup. Run it again.")
@@ -121,11 +151,11 @@ def backup(destination):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--destination", type=Path, default=DEFAULT_DESTINATION)
+    parser.add_argument("--destination", type=Path, help="Override the backup directory configured for this checkout.")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("This backup uses macOS bsdtar and immutable file flags.")
     try:
-        print(backup(args.destination))
+        print(backup(args.destination or configured_destination()))
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         sys.exit(f"Backup failed: {exc}")

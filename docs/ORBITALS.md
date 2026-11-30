@@ -20,6 +20,8 @@ Select an orbital to draw both phases of its wavefunction. The orbital and atom 
 
 The atom spheres and bonds obscure the parts of an isosurface behind them. Rotating the model or changing atom size can reveal a lobe. A discrete GPU is preferred when available. The CPU renderer and the vector PDF export use the same molecular depth geometry.
 
+**Fast interaction** is on by default when the view uses a GPU. Dragging or scrolling draws the surface layer at 75% of its usual width and height, then scales it to the window. Releasing a drag or pausing after scrolling restores full resolution. The workspace and wavefunction analysis use the same preference. Image exports draw the selected surface at the requested output size.
+
 ## Orbital decomposition
 
 Expand **Orbital decomposition** at the bottom left, below the orbital list. Choose a method and grouping there. The **Orbital contributions** table opens to the right of the isosurface. Drag the divider to adjust its width or close **Orbital decomposition** to give the surface the full viewing area. Selecting another orbital updates both the table and the surface. Each percentage is the share of the selected orbital under the chosen method, independent of the isovalue used to draw the surface.

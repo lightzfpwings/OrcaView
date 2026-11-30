@@ -4,8 +4,8 @@ type: software
 title: OrcaView
 authors:
   - name: "lightzfpwings and OrcaView contributors"
-version: 0.1.0a87
-date-released: "2026-11-29"
+version: 0.1.0a88
+date-released: "2026-11-30"
 repository-code: "https://github.com/lightzfpwings/OrcaView"
-url: "https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a87"
+url: "https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a88"
 license: MIT

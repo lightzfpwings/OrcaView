@@ -134,6 +134,7 @@ class OrbitalGpu:
         self.instances = None
         self.mesh = self.vertex = self.index = None
         self.targets = ()
+        self._readback = None
         self.size = None
 
     def clear_mesh(self):
@@ -147,6 +148,9 @@ class OrbitalGpu:
         for texture in self.targets:
             texture.destroy()
         self.targets = ()
+        if self._readback is not None:
+            self._readback.destroy()
+            self._readback = None
         self.uniform.destroy()
         if self.instances is not None:
             self.instances.destroy()
@@ -171,6 +175,7 @@ class OrbitalGpu:
     def _resize(self, size):
         for texture in self.targets:
             texture.destroy()
+        self.targets = ()
         usage = self.wgpu.TextureUsage
         self.color = self.device.create_texture(size=size, format="rgba8unorm",
                                                  usage=usage.RENDER_ATTACHMENT | usage.COPY_SRC)
@@ -178,6 +183,15 @@ class OrbitalGpu:
                        for fmt in ("rgba8unorm", "depth24plus"))
         self.targets = self.color, msaa, depth
         self.resolved, self.msaa, self.depth = (t.create_view() for t in self.targets)
+        # WebGPU texture copies require 256-byte rows. QImage accepts the padded stride.
+        self._row_bytes = ((size[0]*4 + 255)//256)*256
+        required = self._row_bytes*size[1]
+        if self._readback is None or self._readback.size < required:
+            if self._readback is not None:
+                self._readback.destroy()
+                self._readback = None
+            self._readback = self.device.create_buffer(
+                size=required, usage=self.wgpu.BufferUsage.COPY_DST | self.wgpu.BufferUsage.MAP_READ)
         self.size = size
 
     def render(self, mesh, center, radius, axes, scale, ox, oy, width, height, dpr, colors, capsules=()):
@@ -232,10 +246,18 @@ class OrbitalGpu:
         draw.draw_indexed(self.positive_count)
         draw.draw_indexed(self.negative_count, 1, self.positive_count, 0, 1)
         draw.end()
+        encoder.copy_texture_to_buffer({"texture": self.color},
+                                       {"buffer": self._readback, "bytes_per_row": self._row_bytes}, size)
         queue.submit([encoder.finish()])
-        pitch = size[0]*4
-        pixels = queue.read_texture({"texture": self.color}, {"bytes_per_row": pitch}, size)
-        return QImage(pixels, size[0], size[1], pitch, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+        length = self._row_bytes*size[1]
+        self._readback.map_sync(self.wgpu.MapMode.READ, size=length)
+        try:
+            pixels = self._readback.read_mapped(copy=False)
+            # Qt must own the returned image before the GPU memory is unmapped.
+            return QImage(pixels, size[0], size[1], self._row_bytes,
+                          QImage.Format.Format_RGBA8888_Premultiplied).copy()
+        finally:
+            self._readback.unmap()
 
 
 def create_renderer():

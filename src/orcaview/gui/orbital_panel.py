@@ -8,7 +8,7 @@ from threading import Event
 from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QColorDialog, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView,
     QLabel, QPushButton, QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -159,6 +159,9 @@ class OrbitalPanel(QWidget):
             self.quality.addItem(tr(preset.label), key)
         _label(tr("Surface quality"), self.quality, controls)
         controls.addStretch()
+        self.fast_interaction = QCheckBox(tr("Fast interaction"))
+        self.fast_interaction.setToolTip(tr("Use fewer GPU pixels while moving the view and restore full resolution when it stops."))
+        controls.addWidget(self.fast_interaction)
         right.addLayout(controls)
         palette_row = QHBoxLayout()
         self.palette_choice = _OrbitalCombo(tr("Colors"))
@@ -197,7 +200,10 @@ class OrbitalPanel(QWidget):
         layout.addWidget(self.status)
         prefs = read_preferences("orbital-surface", {"positive": PHASE_COLORS[1], "negative": PHASE_COLORS[-1],
                                                     "quality": "standard", "palette": "",
-                                                    "customPositive": "", "customNegative": ""})
+                                                    "customPositive": "", "customNegative": "",
+                                                    "fastInteraction": "on"})
+        self.fast_interaction.setChecked(prefs["fastInteraction"] != "off")
+        self.viewport.set_fast_interaction(self.fast_interaction.isChecked())
         option = self.quality.findData(prefs["quality"])
         self.quality.setCurrentIndex(option if option >= 0 else self.quality.findData("standard"))
         self.colors = {s: QColor(prefs[key]).name() if QColor.isValidColorName(prefs[key]) else PHASE_COLORS[s]
@@ -220,6 +226,7 @@ class OrbitalPanel(QWidget):
         self.table.currentCellChanged.connect(self._select_row)
         self.level.valueChanged.connect(self._request_surface)
         self.quality.currentIndexChanged.connect(self._quality_changed)
+        self.fast_interaction.toggled.connect(self._fast_interaction_changed)
         self.palette_choice.currentIndexChanged.connect(self._set_palette)
 
     def _open_analysis(self):
@@ -246,7 +253,8 @@ class OrbitalPanel(QWidget):
             write_preferences("orbital-surface", {"positive": self.colors[1], "negative": self.colors[-1],
                                                   "palette": self.palette_choice.currentData(),
                                                   "customPositive": positive, "customNegative": negative,
-                                                  "quality": self.quality.currentData()})
+                                                  "quality": self.quality.currentData(),
+                                                  "fastInteraction": "on" if self.fast_interaction.isChecked() else "off"})
         except OSError as exc:
             self.status.setText(diagnostic_text(exc))
 
@@ -275,6 +283,10 @@ class OrbitalPanel(QWidget):
 
     def _quality_changed(self):
         self._request_surface()
+        self._save_preferences()
+
+    def _fast_interaction_changed(self, enabled):
+        self.viewport.set_fast_interaction(enabled)
         self._save_preferences()
 
     def _stop_request(self):

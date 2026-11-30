@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt, QTimer
-    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, QSize, Qt, QTimer
+    from PySide6.QtGui import QColor, QImage, QWheelEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QColorDialog, QDialogButtonBox, QFileDialog, QStyle, QStyleOptionComboBox
     from orcaview.gui.main_window import MainWindow
@@ -412,6 +412,74 @@ class OrbitalWorkspaceTests(unittest.TestCase):
             second.shutdown()
             second.close()
 
+    def test_fast_interaction_restores_full_resolution_and_preserves_png(self):
+        from orcaview.gui.orbital_panel import OrbitalPanel
+
+        frames = []
+
+        def render(mesh, center, radius, axes, scale, ox, oy, width, height, dpr, colors, capsules):
+            image = QImage(round(width*dpr), round(height*dpr), QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            frames.append((mesh, image.size()))
+            return image
+
+        gpu = SimpleNamespace(name="Test GPU", render=render, clear_mesh=lambda: None, close=lambda: None)
+        with patch.dict(os.environ, ORCAVIEW_ORBITAL_RENDERER=""), patch(
+                "orcaview.gui.orbital_gpu.create_renderer", return_value=gpu):
+            self.open(self.example.parent / "water-homo.cube")
+            self.finish_open()
+            panel = self.w.orbital_panel
+            panel.finish_for_capture()
+            view = panel.viewport
+            self.app.processEvents()
+            # Keep the export framing fixed while the main window settles its docks.
+            view.setFixedSize(view.size())
+            view.grab()
+        mesh, full = frames[-1]
+        self.assertTrue(panel.fast_interaction.isChecked())
+        dpr = view.devicePixelRatioF()
+        self.assertEqual(full, QSize(round(view.width()*dpr), round(view.height()*dpr)))
+        reduced = QSize(round(view.width()*dpr*.75), round(view.height()*dpr*.75))
+
+        idle, preview = self.root / "full.png", self.root / "preview.png"
+        start = view.rect().center()
+        end = start + QPoint(37, 24)
+        for button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
+            QTest.mousePress(view, button, pos=start)
+            QTest.mouseMove(view, end)
+            view.grab()
+            self.assertEqual(frames[-1][1], reduced)
+            QTest.mouseRelease(view, button, pos=end)
+            view.grab()
+            self.assertEqual(frames[-1][1], full)
+
+        point = QPointF(start)
+        wheel = QWheelEvent(point, view.mapToGlobal(point), QPoint(), QPoint(0, 120),
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+        QApplication.sendEvent(view, wheel)
+        view.grab()
+        self.assertEqual(frames[-1][1], reduced)
+        save_structure_image(view, preview, "PNG", view.width(), view.height())
+        QTest.qWait(220)
+        self.assertEqual(frames[-1][1], full)
+        save_structure_image(view, idle, "PNG", view.width(), view.height())
+        self.assertEqual(preview.read_bytes(), idle.read_bytes())
+
+        panel.fast_interaction.setChecked(False)
+        QTest.mousePress(view, Qt.MouseButton.LeftButton, pos=start)
+        QTest.mouseMove(view, end)
+        view.grab()
+        self.assertEqual(frames[-1][1], full)
+        QTest.mouseRelease(view, Qt.MouseButton.LeftButton, pos=end)
+        self.assertTrue(all(surface is mesh for surface, _ in frames))
+        self.assertIsNone(panel.future)
+        reopened = OrbitalPanel()
+        try:
+            self.assertFalse(reopened.fast_interaction.isChecked())
+        finally:
+            reopened.shutdown()
+            reopened.close()
+
     def test_orbitals_crossfades_from_each_workspace_and_back(self):
         window, tabs, panel = self.w, self.w.workspace_tabs, self.w.orbital_panel
         overlay = window.workspace_transition
@@ -531,8 +599,12 @@ class OrbitalWorkspaceTests(unittest.TestCase):
                 images.append(gpu.render(mesh, center, 2., *camera, viewport._phase_rgba))
                 if direction == 1:
                     uploaded = gpu.vertex
+                    readback = gpu._readback
+                    first_frame = images[-1]
                 else:
                     self.assertIs(gpu.vertex, uploaded)
+                    self.assertIs(gpu._readback, readback)
+                    self.assertGreater(first_frame.pixelColor(50, 50).red(), first_frame.pixelColor(50, 50).blue())
             for image in images:
                 for x in range(42, 118):
                     for y in range(32, 68, 3):

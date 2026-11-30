@@ -93,6 +93,7 @@ class WavefunctionDialog(QDialog):
         if isinstance(getattr(parent, "viewport", None), OrbitalViewport):
             self.viewport.copy_orientation_from(parent.viewport)
             self.viewport.set_phase_colors(parent.colors)
+            self.viewport.set_fast_interaction(parent.viewport.fast_interaction)
         panes.addWidget(self.viewport)
         panes.setChildrenCollapsible(False)
         panes.setSizes([420, 570])

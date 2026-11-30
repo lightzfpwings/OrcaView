@@ -4,7 +4,7 @@ import math
 import logging
 import os
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
 
 from orcaview.gui.orbital_depth import VectorOcclusion, molecular_capsules
@@ -14,6 +14,7 @@ from orcaview.results.field_catalog import potential_rgb
 
 
 PHASE_COLORS = {1: "#447cc1", -1: "#dc754b"}
+_INTERACTION_SCALE = .75
 
 
 def _triangle_gradient(p, q, r, first, second, third, low, high):
@@ -81,8 +82,25 @@ class OrbitalViewport(MoleculeViewport):
         self._raster = None
         self._probe_gpu = True
         self.renderer_name = "CPU"
+        self.fast_interaction = True
         super().__init__(result_view=True)
+        self._wheel_idle = QTimer(self)
+        self._wheel_idle.setSingleShot(True)
+        self._wheel_idle.setInterval(150)
+        self._wheel_idle.timeout.connect(self.update)
         self.set_phase_colors(PHASE_COLORS)
+
+    def set_fast_interaction(self, enabled):
+        self.fast_interaction = enabled
+        if not enabled:
+            self._wheel_idle.stop()
+        self.update()
+
+    def wheelEvent(self, event):
+        previous_zoom = self.zoom
+        super().wheelEvent(event)
+        if self.fast_interaction and self.zoom != previous_zoom and (self._gpu is not None or self._probe_gpu):
+            self._wheel_idle.start()
 
     def set_phase_colors(self, colors):
         self._inks = {}
@@ -145,19 +163,6 @@ class OrbitalViewport(MoleculeViewport):
             # The image-export QPicture retains scalable geometry and the current colors.
             self._draw_surface(painter, scale, ox, oy, axes, capsules)
             return
-        # Supersample the complete transparent layer. Antialiasing individual
-        # translucent polygons would create seams on every shared interior edge.
-        dpr = self.devicePixelRatioF()
-        key = (axes, scale, ox, oy, self.width(), self.height(), dpr, self._center, capsules)
-        if key != self._layer_key:
-            self._layer = self._surface_layer(axes, scale, ox, oy, dpr, capsules)
-            self._layer_key = key
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawImage(self.rect(), self._layer)
-        painter.restore()
-
-    def _surface_layer(self, axes, scale, ox, oy, dpr, capsules=()):
         if self._probe_gpu:
             self._probe_gpu = False
             if os.environ.get("ORCAVIEW_ORBITAL_RENDERER", "").lower() != "cpu":
@@ -165,10 +170,23 @@ class OrbitalViewport(MoleculeViewport):
                 self._gpu = create_renderer()
             self.renderer_name = self._gpu.name if self._gpu is not None else "CPU"
             self.setToolTip(tr("Orbital renderer: {name}", name=self.renderer_name))
+        dpr = self.devicePixelRatioF()
+        moving = self._dragged or self._wheel_idle.isActive()
+        gpu_scale = _INTERACTION_SCALE if self._gpu is not None and self.fast_interaction and moving else 1.
+        key = (axes, scale, ox, oy, self.width(), self.height(), dpr, self._center, capsules, gpu_scale)
+        if key != self._layer_key:
+            self._layer = self._surface_layer(axes, scale, ox, oy, dpr, capsules, gpu_scale)
+            self._layer_key = key
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.drawImage(self.rect(), self._layer)
+        painter.restore()
+
+    def _surface_layer(self, axes, scale, ox, oy, dpr, capsules, gpu_scale):
         if self._gpu is not None:
             try:
                 return self._gpu.render(self.surface, self._center, self._surface_radius, axes, scale, ox, oy,
-                                        self.width(), self.height(), dpr, self._phase_rgba, capsules)
+                                        self.width(), self.height(), dpr*gpu_scale, self._phase_rgba, capsules)
             except (self._gpu.wgpu.GPUError, RuntimeError, OSError, MemoryError, ValueError) as exc:
                 logging.getLogger(__name__).warning("Using the CPU orbital renderer: %s", exc)
                 self.release_renderer()
@@ -182,6 +200,7 @@ class OrbitalViewport(MoleculeViewport):
                                        max(1.25, dpr), self._rgba_table, capsules)
         except ImportError:
             pass  # A minimal Qt install can still paint and export the complete mesh.
+        # Supersample the complete layer to avoid seams between translucent polygons.
         factor = max(2., dpr)
         layer = QImage(math.ceil(self.width()*factor), math.ceil(self.height()*factor),
                        QImage.Format.Format_ARGB32_Premultiplied)
