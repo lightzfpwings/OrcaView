@@ -184,6 +184,32 @@ def bohr_nuclear_charges(lines, heading, atoms):
     return tuple(charges)
 
 
+def cartesian_atoms(lines, angstrom, bohr):
+    """Read printed coordinates in angstroms, checking Bohr rows when present."""
+    atoms = []
+    if angstrom:
+        for _, row in _table(lines, angstrom):
+            match = _XYZ_ROW.fullmatch(row)
+            if not match or match[1] not in ATOMIC_NUMBERS:
+                raise ValueError("Malformed Cartesian coordinates in angstroms")
+            atoms.append(Atom(match[1], *map(_finite, match.groups()[1:])))
+    elif bohr:
+        rows = iter(_table(lines, bohr))
+        next(rows, None)  # The cross-check below validates the column names.
+        for _, row in rows:
+            if row.startswith("*"):
+                break
+            match = _AU_ROW.fullmatch(row)
+            if not match or match[2] not in ATOMIC_NUMBERS:
+                raise ValueError("Malformed Cartesian coordinates in Bohr")
+            atoms.append(Atom(match[2], *(_finite(value) * BOHR_IN_ANGSTROM for value in match.groups()[4:])))
+    if not atoms:
+        raise ValueError("No Cartesian coordinates were found")
+    if bohr:
+        bohr_nuclear_charges(lines, bohr, atoms)
+    return tuple(atoms)
+
+
 def _crosscheck_bohr(lines, heading, bohr, atoms, scf_line):
     row_number = bohr[0]
     try:

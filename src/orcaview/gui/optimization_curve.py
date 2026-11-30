@@ -6,17 +6,20 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
-    QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QLabel, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from orcaview.core.models import Molecule
 from orcaview.gui.result_display import report_text
 from orcaview.gui.result_table import enable_table_copy
 from orcaview.gui.spectrum_plot import axis_ticks
+from orcaview.gui.trajectory_dialog import FramePreview
 from orcaview.i18n import tr
 
 
 class _EnergyPlot(QWidget):
     selected = Signal(int)
+    activated = Signal(int)
 
     def __init__(self):
         super().__init__()
@@ -110,22 +113,36 @@ class _EnergyPlot(QWidget):
         painter.setPen(ink)
         painter.drawText(QRectF(area.left(), area.bottom() + 25, area.width(), 25), center, tr("Optimization step"))
 
-    def mousePressEvent(self, event):
+    def _point_at(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.locations:
             distances = [(pos - event.position()).manhattanLength() for pos in self.locations]
             closest = distances.index(min(distances))
             if distances[closest] < 15:
-                self.selected.emit(closest)
-                return
+                return closest
+        return None
+
+    def mousePressEvent(self, event):
+        if (row := self._point_at(event)) is not None:
+            self.selected.emit(row)
+            event.accept()
+            return
         super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if (row := self._point_at(event)) is not None:
+            self.activated.emit(row)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
 
 class OptimizationCurveDialog(QDialog):
-    def __init__(self, runs, parent=None):
+    def __init__(self, runs, parent=None, *, frames=()):
         super().__init__(parent)
         self.setWindowTitle(tr("Optimization energy curve"))
-        self.resize(755, 550)
+        self.resize(1050 if frames else 755, 550)
         self.runs = runs
+        self.frames = {frame.energy_line: frame for frame in frames}
         layout = QVBoxLayout(self)
         options = QHBoxLayout()
         self.run_choice = QComboBox()
@@ -143,8 +160,19 @@ class OptimizationCurveDialog(QDialog):
         self.units.addItems([tr("Energy (Eh)"), tr("Energy relative to first point (mEh)")])
         options.addWidget(self.units)
         layout.addLayout(options)
+        panes = QSplitter(Qt.Orientation.Horizontal)
+        panes.setChildrenCollapsible(False)
+        chart = QWidget()
+        chart_layout = QVBoxLayout(chart)
+        chart_layout.setContentsMargins(0, 0, 0, 0)
+        panes.addWidget(chart)
+        self.preview = FramePreview()
+        panes.addWidget(self.preview)
+        self.preview.setVisible(bool(frames))
+        panes.setSizes([665, 355])
+        layout.addWidget(panes, 1)
         self.plot = _EnergyPlot()
-        layout.addWidget(self.plot, 3)
+        chart_layout.addWidget(self.plot, 3)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels((tr("Optimization step"), tr("Energy (Eh)"),
                                               tr("ΔE from first (mEh)"), tr("Source line number")))
@@ -155,13 +183,15 @@ class OptimizationCurveDialog(QDialog):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setAlternatingRowColors(True)
         enable_table_copy(self.table)
-        layout.addWidget(self.table, 2)
+        chart_layout.addWidget(self.table, 2)
         self.warning = QLabel(tr("Wavefunction not fully converged"))
-        layout.addWidget(self.warning)
+        chart_layout.addWidget(self.warning)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
         self.plot.selected.connect(self.table.selectRow)
+        self.plot.activated.connect(self._show_frame)
+        self.table.cellDoubleClicked.connect(lambda row, _column: self._show_frame(row))
         self.table.currentCellChanged.connect(self._select_point)
         self.units.currentIndexChanged.connect(self._set_scale)
         self.run_choice.currentIndexChanged.connect(self._set_run)
@@ -186,8 +216,26 @@ class OptimizationCurveDialog(QDialog):
                 self.table.setItem(i, col, item)
         self.table.selectRow(len(points) - 1)
         self._select_point(self.table.currentRow())
+        self.preview.show_structure(None, tr("Double-click a point or energy to view its structure."))
 
     def _select_point(self, row):
         self.plot.row = row
         self.warning.setVisible(0 <= row < len(self.plot.points) and self.plot.points[row].scf_warning)
         self.plot.update()
+
+    def _show_frame(self, row):
+        if not 0 <= row < len(self.plot.points):
+            return
+        self.table.selectRow(row)
+        if self.preview.isHidden():
+            self.preview.show()
+            self.resize(max(self.width(), 1050), self.height())
+        point = self.plot.points[row]
+        frame = self.frames.get(point.line)
+        if frame is None:
+            self.preview.show_structure(None, tr("No usable coordinates were found for this point."))
+        else:
+            step = tr("Final") if point.step is None else tr("Optimization step {value}", value=point.step)
+            caption = tr("{step} · {energy} Eh · Coordinates at line {line}", step=step,
+                         energy=f"{point.energy:.15g}", line=frame.geometry_line)
+            self.preview.show_structure(Molecule(step, frame.atoms), caption)

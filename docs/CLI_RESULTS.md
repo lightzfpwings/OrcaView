@@ -18,7 +18,13 @@ Select a geometry by its entry number, snapshot ID or frame ID. Select a dataset
 
 ## Optimization and vibrational modes
 
-Open an ORCA output in the desktop application and select **Result → Optimization curve…** to inspect the energy at each geometry optimization step. The chart preserves the printed cycle numbers and energy increases. Switch between absolute energy in Eh and the change from the first point in mEh. Clicking a point selects its table row and original log line. A diamond marks the separate final energy evaluation when ORCA prints one. Compound outputs have a calculation selector.
+Open an ORCA OPT or OptTS output and select **Result → Optimization curve…**. The chart preserves the printed cycle numbers and energy increases. Switch between absolute energy in Eh and the change from the first point in mEh. Click to select the printed cycle, energy and source line. Double-click a curve marker or an energy value in the table to inspect its structure in the adjacent preview. A diamond marks the separate stationary-point evaluation and opens its own coordinates. Compound outputs have a calculation selector. If a point has no usable Cartesian coordinates, the preview reports the missing frame. Saving the result as an OrcaView project retains the recorded frames for reopening.
+
+Open or drop a multi-frame `.xyz`, `.extxyz`, or XYZ-formatted `.trj` file to browse it in a separate trajectory window. The slider and frame number move between the original frames, and **Play** displays them in file order. The current project remains available in the main window. To open an ORCA optimization trajectory from a terminal, run the command below.
+
+```sh
+orcaview gui water_trj.xyz
+```
 
 **Result → Vibrational modes…** plays the Cartesian displacements printed under `NORMAL MODES` on their reference geometry. Select a mode by its ORCA number and frequency in cm⁻¹. Imaginary frequencies retain their sign. The amplitude sets the peak excursion of the most mobile atom in Å, and playback speed controls the display tempo. Use **Equilibrium** to pause on the reference geometry. A frequency list or IR table alone can be inspected as a table. Playback also requires a complete displacement column and matching coordinates. Projects saved with vectors retain them when the original log moves. To add vectors to an older project, reopen the original output.
 

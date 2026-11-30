@@ -225,6 +225,7 @@ def _camera(view, args):
 
 
 def _configure_window(window, args, *, already_open=False):
+    from orcaview.application.structure_import import OpenedTrajectory
     from orcaview.cli_io import load_session
 
     page = {"input": window.input_page, "design": window.design_panel, "result": window.foundation_panel,
@@ -240,7 +241,16 @@ def _configure_window(window, args, *, already_open=False):
             from PySide6.QtCore import QTimer
             QTimer.singleShot(0, lambda: window.open_gbw(path, lambda: _configure_window(window, args, already_open=True)))
             return
-        session = load_session(path, finite=args.finite, calculation=window.default_calculation)
+        session = load_session(path, finite=args.finite, calculation=window.default_calculation, allow_trajectory=True)
+        if isinstance(session, OpenedTrajectory):
+            if selected_result:
+                raise ValueError("An XYZ trajectory has frames but no calculated datasets.")
+            dialog = window._show_trajectory(path, session)
+            if args.window_size is not None:
+                dialog.resize(*args.window_size)
+            settings, colors = _appearance(args, window.appearance_store)
+            dialog.preview.viewport.set_appearance(settings, colors)
+            return
         project = str(path) if path.suffix.lower() == ".json" else None
         if project is None and session.log_report is not None and not session.molecule.atoms:
             if selected_result:

@@ -44,17 +44,22 @@ def parse_xyz(text: str, name: str = "Molecule") -> Molecule:
     return parse_xyz_record(text, name).molecule
 
 
+def xyz_atom_count(line: str) -> int:
+    try:
+        count = int(line.strip())
+    except ValueError as exc:
+        raise ValueError("The first XYZ line must contain a positive integer atom count.") from exc
+    if count <= 0:
+        raise ValueError("XYZ atom count must be positive.")
+    return count
+
+
 def parse_xyz_record(text: str, name: str = "Molecule") -> XYZRecord:
     """Keep whether the length unit was declared or supplied by the XYZ default."""
     lines = text.splitlines()
     if len(lines) < 2:
         raise ValueError("XYZ must include the atom count and a comment line.")
-    try:
-        count = int(lines[0].strip())
-    except ValueError as exc:
-        raise ValueError("The first XYZ line must contain a positive integer atom count.") from exc
-    if count <= 0:
-        raise ValueError("XYZ atom count must be positive.")
+    count = xyz_atom_count(lines[0])
     if len(lines) < count + 2:
         raise ValueError(f"XYZ declares {count} atoms but contains too few coordinate rows.")
     if any(line.strip() for line in lines[count + 2:]):

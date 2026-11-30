@@ -1,5 +1,6 @@
-"""Single-structure import; keep native Open Babel readers out of the GUI process."""
+"""Independent structure readers, with native Open Babel kept out of the GUI process."""
 
+from concurrent.futures import CancelledError
 import json
 import math
 import os
@@ -7,11 +8,12 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from orcaview.core.elements import ATOMIC_NUMBERS
 from orcaview.core.models import Atom, Bond, Molecule
 from orcaview.io.structure_record import PeriodicStructureError, StructureRecord
-from orcaview.io.xyz import _METADATA, parse_xyz_record
+from orcaview.io.xyz import _METADATA, parse_xyz_record, xyz_atom_count
 
 
 BABEL_FORMATS = {
@@ -43,8 +45,10 @@ def _xyz_columns(properties):
 
 
 def read_xyz_structure(raw, name, *, remove_periodicity=False, default_unit="angstrom"):
-    text = raw.decode("utf-8-sig")
-    lines = text.splitlines()
+    return _read_xyz_frame(raw.decode("utf-8-sig").splitlines(), name, remove_periodicity, default_unit)
+
+
+def _read_xyz_frame(lines, name, remove_periodicity, default_unit):
     if len(lines) < 2:
         raise ValueError("XYZ requires an atom count and a comment line.")
     comment = lines[1]
@@ -81,6 +85,33 @@ def read_xyz_structure(raw, name, *, remove_periodicity=False, default_unit="ang
             lines[i] = " ".join((symbol, *row[pos:pos + 3]))
     record = parse_xyz_record("\n".join(lines), name)
     return StructureRecord(record.molecule, record.source_unit, record.unit_source, removed_periodicity=periodic)
+
+
+class XYZFrame(NamedTuple):
+    record: StructureRecord
+    comment: str
+
+
+def read_xyz_frames(raw, name, *, remove_periodicity=False, cancel=None):
+    """Read each XYZ frame with its own comment, length unit and column declarations."""
+    lines = raw.decode("utf-8-sig").splitlines()
+    if len(lines) < 2:
+        raise ValueError("XYZ requires an atom count and a comment line.")
+    frames = []
+    start = 0
+    while start < len(lines):
+        if cancel is not None and cancel.is_set():
+            raise CancelledError()
+        count = xyz_atom_count(lines[start])
+        end = start + count + 2
+        if end > len(lines):
+            raise ValueError(f"XYZ declares {count} atoms but contains too few coordinate rows (line {start + 1}).")
+        frame = _read_xyz_frame(lines[start:end], name, remove_periodicity, "angstrom")
+        frames.append(XYZFrame(frame, lines[start + 1]))
+        start = end
+        while start < len(lines) and not lines[start].strip():
+            start += 1
+    return tuple(frames)
 
 
 def _read_poscar(raw, name, remove_periodicity):

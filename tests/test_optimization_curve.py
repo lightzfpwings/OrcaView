@@ -2,10 +2,14 @@
 
 from importlib.util import find_spec
 from dataclasses import replace
+import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
+from orcaview.application.project import load_project, save_project
+from orcaview.cli_io import load_session
 from orcaview.core.provenance import ArtifactRef
 from orcaview.orca.log_report import parse_log_report
 from orcaview.results.optimization import optimization_runs
@@ -31,11 +35,56 @@ def water_log():
 
 class OptimizationHistoryTests(unittest.TestCase):
     def test_real_water_history_preserves_uphill_step_and_separate_endpoint(self):
-        (run,) = runs(water_log())
+        parsed = report(water_log())
+        (run,) = optimization_runs(parsed)
         self.assertEqual([p.step for p in run.points], [1, 2, 3, 4, None])
         self.assertEqual([p.line for p in run.points], [880, 1317, 1757, 2196, 2941])
         self.assertGreater(run.points[3].energy, run.points[2].energy)
         self.assertEqual(run.points[-1].energy, -76.321268537024)
+        self.assertEqual([frame.energy_line for frame in parsed.optimization_frames], [p.line for p in run.points])
+        self.assertEqual([frame.geometry_line for frame in parsed.optimization_frames], [270, 1006, 1448, 1888, 2328])
+        self.assertEqual(len({frame.atoms for frame in parsed.optimization_frames}), 5)
+
+    def test_frames_follow_source_line_across_jobs_and_missing_steps(self):
+        def coordinates(z):
+            return f"CARTESIAN COORDINATES (ANGSTROEM)\n-----\nH 0 0 {z}\n\n"
+
+        text = ("COMPOUND JOB 1\nGEOMETRY OPTIMIZATION CYCLE 1\n" + coordinates(1)
+                + "FINAL SINGLE POINT ENERGY -1\nGEOMETRY OPTIMIZATION CYCLE 2\nFINAL SINGLE POINT ENERGY -2\n"
+                + "COMPOUND JOB 2\nGEOMETRY OPTIMIZATION CYCLE 1\n" + coordinates(3)
+                + "FINAL SINGLE POINT ENERGY -1\nGEOMETRY OPTIMIZATION CYCLE 2\n" + coordinates(4)
+                + "Number of atoms .... 2\nFINAL SINGLE POINT ENERGY -2\n"
+                + "FINAL ENERGY EVALUATION AT THE STATIONARY POINT\n" + coordinates(5) + "FINAL SINGLE POINT ENERGY -1\n")
+        parsed = report(text)
+        first, second = optimization_runs(parsed)
+        frames = {frame.energy_line: frame for frame in parsed.optimization_frames}
+        self.assertEqual({line: frame.atoms[0].z for line, frame in frames.items()},
+                         {first.points[0].line: 1, second.points[0].line: 3, second.points[-1].line: 5})
+        self.assertTrue(all(text.splitlines()[frame.geometry_line - 1] == "CARTESIAN COORDINATES (ANGSTROEM)"
+                            for frame in frames.values()))
+
+    def test_project_keeps_frames_and_reads_legacy_energy_only_report(self):
+        with TemporaryDirectory() as temporary:
+            log = Path(temporary, "water.out")
+            project = Path(temporary, "water.oview.json")
+            log.write_text(water_log(), encoding="utf-8")
+            session = load_session(log)
+            save_project(session, project)
+            log.unlink()
+            saved = json.loads(project.read_text(encoding="utf-8"))
+            self.assertEqual(saved["schema_version"], 16)
+            self.assertEqual(load_project(project).log_report, session.log_report)
+            first = saved["log_report"]["optimization_frames"][0]
+            first["energy_line"] = first["geometry_line"] + 1
+            project.write_text(json.dumps(saved), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "corresponding log energies"):
+                load_project(project)
+            saved["schema_version"] = 15
+            del saved["log_report"]["optimization_frames"]
+            project.write_text(json.dumps(saved), encoding="utf-8")
+            legacy = load_project(project).log_report
+            self.assertFalse(legacy.optimization_frames)
+            self.assertEqual(optimization_runs(legacy), optimization_runs(session.log_report))
 
     def test_job_boundaries_scf_warning_and_restarted_optimization(self):
         histories = runs("COMPOUND JOB 1\nGEOMETRY OPTIMIZATION CYCLE 1\nFINAL SINGLE POINT ENERGY -3\n"
@@ -119,3 +168,27 @@ class OptimizationCurveUiTests(unittest.TestCase):
         self.assertTrue(dialog.plot.relative)
         self.assertEqual(dialog.table.item(0, 2).text(), "0")
         self.assertFalse(dialog.warning.isVisible())
+
+    def test_double_clicking_plot_or_energy_opens_exact_geometry(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from orcaview.gui.optimization_curve import OptimizationCurveDialog
+
+        app = QApplication.instance() or QApplication([])
+        parsed = report(water_log())
+        dialog = OptimizationCurveDialog(optimization_runs(parsed), frames=parsed.optimization_frames)
+        self.addCleanup(dialog.close)
+        dialog.show()
+        app.processEvents()
+        QTest.mouseClick(dialog.plot, Qt.MouseButton.LeftButton, pos=dialog.plot.locations[1].toPoint())
+        self.assertIsNone(dialog.preview.viewport.molecule)
+        QTest.mouseDClick(dialog.plot, Qt.MouseButton.LeftButton, pos=dialog.plot.locations[1].toPoint())
+        self.assertEqual(dialog.preview.viewport.molecule.atoms, parsed.optimization_frames[1].atoms)
+        for row, column in ((2, 1), (4, 2)):
+            location = dialog.table.visualItemRect(dialog.table.item(row, column)).center()
+            QTest.mouseClick(dialog.table.viewport(), Qt.MouseButton.LeftButton, pos=location)
+            QTest.mouseDClick(dialog.table.viewport(), Qt.MouseButton.LeftButton, pos=location)
+            self.assertEqual(dialog.preview.viewport.molecule.atoms, parsed.optimization_frames[row].atoms)
+            self.assertIn(str(parsed.optimization_frames[row].geometry_line), dialog.preview.caption.text())

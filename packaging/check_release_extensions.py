@@ -194,6 +194,15 @@ def check(assets, version):
                 return result.stdout
 
             assert run("--version").strip() == version
+            if _version_key(version) >= _version_key("0.1.0a89"):
+                trajectory = work / "two-frames_trj.xyz"
+                trajectory.write_text("2\nFirst frame\nH 0 0 0\nH 0 0 0.7\n"
+                                      "2\nSecond frame\nH 0 0 0\nH 0 0 0.9\n", encoding="ascii")
+                image = work / "trajectory.png"
+                run("gui", trajectory, "--window-size", "800", "560", "--screenshot", image)
+                data = image.read_bytes()
+                assert data[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", data[16:24]) == (800, 560)
+                print("Opened and rendered a two-frame XYZ trajectory in the packaged app.")
             if _version_key(version) >= _version_key("0.1.0a85"):
                 check_wavefunction_exports(run, examples, work)
             if _version_key(version) >= _version_key("0.1.0a73"):

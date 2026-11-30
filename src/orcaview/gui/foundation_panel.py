@@ -114,7 +114,7 @@ class FoundationPanel(QWidget):
         self._preview_index = 0
         self._opt_runs = ()
         self._curve_dialog = self._mode_dialog = None
-        self._mode_appearance = None
+        self._preview_appearance = None
         self._series = ()
         self._merged_series = {}
         self._population_id = None
@@ -338,10 +338,12 @@ class FoundationPanel(QWidget):
     def showing_independent_log(self):
         return self._standalone
 
-    def set_mode_appearance(self, settings, colors):
-        self._mode_appearance = settings, colors
+    def set_preview_appearance(self, settings, colors):
+        self._preview_appearance = settings, colors
         if self._mode_dialog is not None:
             self._mode_dialog.viewport.set_appearance(settings, colors)
+        if self._curve_dialog is not None:
+            self._curve_dialog.preview.viewport.set_appearance(settings, colors)
 
     def _reset_log_plots(self):
         for dialog in (self._curve_dialog, self._mode_dialog):
@@ -357,7 +359,9 @@ class FoundationPanel(QWidget):
         if not self._opt_runs:
             return
         if self._curve_dialog is None:
-            self._curve_dialog = OptimizationCurveDialog(self._opt_runs, self)
+            self._curve_dialog = OptimizationCurveDialog(self._opt_runs, self, frames=self._report.optimization_frames)
+            if self._preview_appearance is not None:
+                self._curve_dialog.preview.viewport.set_appearance(*self._preview_appearance)
         self._curve_dialog.show()
         self._curve_dialog.raise_()
         self._curve_dialog.activateWindow()
@@ -373,8 +377,8 @@ class FoundationPanel(QWidget):
             self._mode_dialog = NormalModeDialog(self._report.normal_modes, parent=self,
                                                  frequency_line=frequency_line, mode_index=mode_index)
             self._mode_dialog.setProperty("documentDirectory", self.spectrum_preview.property("documentDirectory"))
-            if self._mode_appearance is not None:
-                self._mode_dialog.viewport.set_appearance(*self._mode_appearance)
+            if self._preview_appearance is not None:
+                self._mode_dialog.viewport.set_appearance(*self._preview_appearance)
         elif frequency_line is not None:
             self._mode_dialog.select_mode(frequency_line, mode_index)
         self._mode_dialog.show()

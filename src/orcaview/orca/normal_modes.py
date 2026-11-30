@@ -4,11 +4,8 @@ from dataclasses import dataclass
 from typing import Tuple
 
 from orcaview.core._validation import finite_number, integer, nonempty
-from orcaview.core.elements import ATOMIC_NUMBERS
 from orcaview.core.models import Atom
-from orcaview.core.units import BOHR_IN_ANGSTROM
-from ._native_output import (_AU_ROW, _COORDINATE_HEADING, _XYZ_ROW, _finite, _table,
-                             bohr_nuclear_charges)
+from ._native_output import _COORDINATE_HEADING, _finite, cartesian_atoms
 from .log_spectra import _frequencies, _next_content
 
 
@@ -54,32 +51,6 @@ class NormalModeGroup:
         if any(len(m.displacements) != len(self.atoms) or m.index >= 3 * len(self.atoms)
                or m.source_line <= self.source_line for m in self.modes):
             raise ValueError("Normal modes do not match their reference geometry or source")
-
-
-def _reference_atoms(lines, angstrom, bohr):
-    """Read the adjacent printed coordinate tables, checking indexed Bohr rows when available."""
-    atoms = []
-    if angstrom:
-        for _, row in _table(lines, angstrom):
-            match = _XYZ_ROW.fullmatch(row)
-            if not match or match[1] not in ATOMIC_NUMBERS:
-                raise ValueError
-            atoms.append(Atom(match[1], *map(_finite, match.groups()[1:])))
-    elif bohr:
-        rows = iter(_table(lines, bohr))
-        next(rows, None)  # The shared cross-check below validates the column names.
-        for _, row in rows:
-            if row.startswith("*"):
-                break
-            match = _AU_ROW.fullmatch(row)
-            if not match or match[2] not in ATOMIC_NUMBERS:
-                raise ValueError
-            atoms.append(Atom(match[2], *(_finite(v) * BOHR_IN_ANGSTROM for v in match.groups()[4:])))
-    if not atoms:
-        raise ValueError
-    if bohr:
-        bohr_nuclear_charges(lines, bohr, atoms)
-    return tuple(atoms)
 
 
 def _read_vectors(lines, header, frequencies, atom_count, offset):
@@ -149,7 +120,7 @@ def parse_normal_modes(section, offset, context):
             frequency_table = _frequencies(lines, i, start) if start < len(lines) else None
         elif line.upper() == "NORMAL MODES" and frequency_table and equilibrium:
             try:
-                atoms = _reference_atoms(lines, *equilibrium)
+                atoms = cartesian_atoms(lines, *equilibrium)
                 frequencies = dict(frequency_table.rows)
                 if len(frequencies) != len(frequency_table.rows):
                     raise ValueError

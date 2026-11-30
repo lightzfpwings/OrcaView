@@ -14,7 +14,7 @@ from orcaview import __version__
 from orcaview.application.document import MoleculeDocument
 from orcaview.application.session import Session
 from orcaview.core.provenance import ArtifactRef, Provenance
-from orcaview.io.babel_structure import BABEL_FORMATS, read_babel_structure
+from orcaview.io.babel_structure import BABEL_FORMATS, XYZFrame, read_babel_structure, read_xyz_frames
 from orcaview.io.cube import CubeData, read_cube
 from orcaview.io.molden_orbitals import MoldenOrbitals, read_molden_orbitals
 from orcaview.io.nwchem_input import read_nwchem_input
@@ -28,7 +28,8 @@ from orcaview.preferences import read_preferences
 
 
 _EXTRA_FORMATS = {".qcin": "qchem-input", ".in": "qchem-input", ".input": "quantum-input", ".nw": "nwchem-input",
-                  ".nwi": "nwchem-input", **dict.fromkeys(ORCA_ORBITAL_SUFFIXES, "orca-gbw"), ".cube": "gaussian-cube", ".cub": "gaussian-cube"}
+                  ".nwi": "nwchem-input", **dict.fromkeys(ORCA_ORBITAL_SUFFIXES, "orca-gbw"),
+                  ".cube": "gaussian-cube", ".cub": "gaussian-cube", ".trj": "xyz-trajectory"}
 _FORMATS = {**BABEL_FORMATS, **QUANTUM_FORMATS, **_EXTRA_FORMATS}
 _WAVEFUNCTION = {"molden", "gaussian-fchk", "wfn", "wfx", "mwfn", "orca-gbw"}
 
@@ -79,11 +80,13 @@ def open_file_filters(translate=str):
 
     structure = patterns(BABEL_FORMATS)
     inputs = patterns(key for key, value in _FORMATS.items()
-                      if key not in BABEL_FORMATS and value not in _WAVEFUNCTION and value != "gaussian-cube")
+                      if key not in BABEL_FORMATS and value not in _WAVEFUNCTION
+                      and value not in {"gaussian-cube", "xyz-trajectory"})
     waves = patterns(key for key, value in _FORMATS.items() if value in _WAVEFUNCTION)
     cubes = patterns(key for key, value in _FORMATS.items() if value == "gaussian-cube")
-    groups = (("Supported files", f"{structure} {inputs} {waves} {cubes} *.out *.log *.oview.json *.json"),
-              ("Molecular and crystal structures", structure), ("Quantum chemistry input", inputs),
+    groups = (("Supported files", f"{structure} *.trj {inputs} {waves} {cubes} *.out *.log *.oview.json *.json"),
+              ("Molecular and crystal structures", structure), ("XYZ trajectories", "*.xyz *.extxyz *.trj"),
+              ("Quantum chemistry input", inputs),
               ("ORCA output and logs", "*.out *.log"), ("Wavefunctions", waves), ("Cube grids", cubes),
               ("OrcaView projects", "*.oview.json *.json"), ("All files", "*"))
     return ";;".join(f"{translate(label)} ({pattern})" for label, pattern in groups)
@@ -93,6 +96,11 @@ def open_file_filters(translate=str):
 class PeriodicFile:
     raw: bytes
     auxiliary: Optional[ArtifactRef] = None
+
+
+@dataclass(frozen=True)
+class OpenedTrajectory:
+    frames: tuple[XYZFrame, ...]
 
 
 @dataclass(frozen=True)
@@ -290,7 +298,12 @@ def read_structure_file(path, confirmation=None, cancel=None):
         return OpenedStructure(record, ArtifactRef.from_bytes(raw, fmt, str(path)), cube_grid=cube)
     strip_cell = confirmation is not None
     try:
-        if fmt in BABEL_FORMATS.values():
+        if fmt in ("xyz", "xyz-trajectory"):
+            frames = read_xyz_frames(raw, path.stem, remove_periodicity=strip_cell, cancel=cancel)
+            if len(frames) > 1 or fmt == "xyz-trajectory":
+                return OpenedTrajectory(frames)
+            record = frames[0].record
+        elif fmt in BABEL_FORMATS.values():
             record = read_babel_structure(raw, path.stem, fmt, remove_periodicity=strip_cell)
         elif fmt == "qchem-input":
             record = read_qchem_input(path, raw, remove_periodicity=strip_cell)

@@ -27,7 +27,7 @@ from orcaview.application.project import load_project, save_project
 from orcaview.application.session import Session
 from orcaview.application.structure_import import (
     orbital_source,
-    OpenedStructure, PeriodicFile, PreparedMolden, open_file_filters, open_file_format, prepare_gbw_open,
+    OpenedStructure, OpenedTrajectory, PeriodicFile, PreparedMolden, open_file_filters, open_file_format, prepare_gbw_open,
     read_structure_file,
 )
 from orcaview.core.integrals import (
@@ -61,6 +61,7 @@ from orcaview.gui.result_demo import build_result_demo
 from orcaview.gui.result_display import display_file_name
 from orcaview.gui.result_import import SummaryView, read_native_session, read_summary_view
 from orcaview.gui.structure_image_dialog import StructureImageDialog
+from orcaview.gui.trajectory_dialog import TrajectoryDialog
 from orcaview.gui.update_dialog import UpdateDialog
 from orcaview.gui.version_info import desktop_version_info
 from orcaview.gui.view_controls import ViewControls
@@ -158,6 +159,7 @@ class MainWindow(QMainWindow):
         self._after_open = None
         self._read_cancel = None
         self._update_dialog = None
+        self._trajectory_dialog = None
         self._pending_result = None
         self._read_timer = QTimer(self)
         self._read_timer.setInterval(50)
@@ -299,7 +301,9 @@ class MainWindow(QMainWindow):
         colors = self.appearance_store.overrides(settings.palette_id)
         for viewport in self._viewports:
             viewport.set_appearance(settings, colors)
-        self.foundation_panel.set_mode_appearance(settings, colors)
+        self.foundation_panel.set_preview_appearance(settings, colors)
+        if self._trajectory_dialog is not None:
+            self._trajectory_dialog.preview.viewport.set_appearance(settings, colors)
         self.design_panel.canvas.set_element_colors(colors)
 
     def show_update_dialog(self):
@@ -1233,14 +1237,14 @@ class MainWindow(QMainWindow):
                 self._start_read(path, read_native_session)
             elif fmt == "orca-gbw":
                 self.open_gbw(path)
-            elif fmt == "gaussian-cube":
+            elif path.suffix.lower() == ".xyz" and path.stat().st_size <= 64 * 1024:
+                # Small XYZ files can be opened immediately without an external converter.
+                result = read_structure_file(path)
+                if isinstance(result, (PeriodicFile, OpenedTrajectory)) or self._guard_discard():
+                    self._display_read_result(path, result)
+            elif fmt in ("gaussian-cube", "xyz", "xyz-trajectory"):
                 self._read_cancel = Event()
                 self._start_read(path, read_structure_file, None, self._read_cancel)
-            elif path.suffix.lower() == ".xyz" and path.stat().st_size <= 64 * 1024:
-                # The native single-frame reader needs no external conversion.
-                result = read_structure_file(path)
-                if isinstance(result, PeriodicFile) or self._guard_discard():
-                    self._display_read_result(path, result)
             else:
                 self._start_read(path, read_structure_file)
         except (ValueError, OSError) as exc:
@@ -1369,6 +1373,17 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(tr("Viewing separate log {path.name}. The current project is retained.", path=path), 8000)
 
+    def _show_trajectory(self, path, result):
+        if self._trajectory_dialog is not None:
+            self._trajectory_dialog.close()
+            self._trajectory_dialog.deleteLater()
+        dialog = self._trajectory_dialog = TrajectoryDialog(path, result.frames, self)
+        dialog.preview.viewport.set_appearance(self.appearance, self.appearance_store.overrides(self.appearance.palette_id))
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
+
     def _read_context(self):
         return self._workspace_version, self.session.document.records()
 
@@ -1475,6 +1490,8 @@ class MainWindow(QMainWindow):
                 after_open()
         elif isinstance(result, Session):
             self._show_native_result(path, result)
+        elif isinstance(result, OpenedTrajectory):
+            self._show_trajectory(path, result)
         elif isinstance(result, SummaryView):
             self._show_summary(path, result)
         else:
@@ -1522,6 +1539,8 @@ class MainWindow(QMainWindow):
                 self._update_dialog.reject()
             self.design_panel.discard_pending_job()
             self.orbital_panel.shutdown()
+            if self._trajectory_dialog is not None:
+                self._trajectory_dialog.close()
             self._cancel_read()
             self._reader.shutdown(wait=False, cancel_futures=True)
             self.closing.emit()
@@ -1543,8 +1562,9 @@ def launch(screenshot=None, *, configure=None):
         from PySide6.QtCore import QIODevice, QSaveFile
 
         # A hidden widget can be laid out and painted without mapping a desktop window.
-        window.ensurePolished()
-        image = window.grab()
+        target = window._trajectory_dialog or window
+        target.ensurePolished()
+        image = target.grab()
         output = QSaveFile(str(screenshot))
         image_format = Path(screenshot).suffix.lstrip(".").upper()
         if not output.open(QIODevice.OpenModeFlag.WriteOnly):
@@ -1561,4 +1581,7 @@ def launch(screenshot=None, *, configure=None):
         taskbar = portable_taskbar(window, launcher)
     with taskbar:
         window.show()
+        if window._trajectory_dialog is not None:
+            window._trajectory_dialog.raise_()
+            window._trajectory_dialog.activateWindow()
         return app.exec()

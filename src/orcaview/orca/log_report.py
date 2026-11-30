@@ -6,7 +6,7 @@ from typing import Tuple
 
 from orcaview.core._validation import finite_number, integer, nonempty
 from orcaview.core.provenance import ArtifactRef
-from .log_properties import LogProperty, parse_log_properties, ranked_properties
+from .log_properties import LogProperty, OptimizationFrame, _CYCLE_CONTEXT, parse_log_properties, ranked_properties
 from .log_spectra import SpectrumTable, parse_log_spectra
 from .normal_modes import NormalModeGroup, parse_normal_modes
 
@@ -18,6 +18,7 @@ class LogReport:
     spectra: Tuple[SpectrumTable, ...]
     status: str
     normal_modes: Tuple[NormalModeGroup, ...] = ()
+    optimization_frames: Tuple[OptimizationFrame, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.source, ArtifactRef) or self.source.format != "orca-out" or not self.source.sha256:
@@ -32,6 +33,16 @@ class LogReport:
             integer(prop.line, "Source line number", 1)
             if not isinstance(prop.context, str) or not isinstance(prop.unit, str):
                 raise ValueError("Result context and unit must be text")
+        if self.optimization_frames:
+            energy_lines = {prop.line for prop in self.properties
+                            if prop.label == "Final single-point energy" and prop.unit == "Eh"
+                            and any(_CYCLE_CONTEXT.fullmatch(part) for part in prop.context.split(" · "))}
+            frame_lines = set()
+            for frame in self.optimization_frames:
+                if (not isinstance(frame, OptimizationFrame) or frame.energy_line not in energy_lines
+                        or frame.energy_line in frame_lines):
+                    raise ValueError("Optimization frames require distinct corresponding log energies")
+                frame_lines.add(frame.energy_line)
         for table in self.spectra:
             integer(table.source_line, "Spectrum source line", 1)
             for label in (table.kind, table.title, *table.columns):
@@ -75,14 +86,17 @@ def parse_log_report(lines, artifact):
         lines = lines.splitlines()
     lines = ["" if re.match(r"\s*\|\s*\d+>", line) else line for line in lines]
     sections = job_sections(lines)
-    properties, tables, normal_modes = [], [], []
+    properties, tables, normal_modes, optimization_frames = [], [], [], []
     for n, (start, end) in enumerate(sections, 1):
         section = lines[start:end]
-        props = parse_log_properties(section)
+        frames = []
+        props = parse_log_properties(section, optimization_frames=frames)
         spectra = parse_log_spectra(section)
         printed = _SUBJOB.fullmatch(lines[start])
         step = f"Job {(printed[1] if printed else n)}" if len(sections) > 1 else ""
         normal_modes.extend(parse_normal_modes(section, start, step))
+        optimization_frames.extend(replace(frame, energy_line=frame.energy_line + start,
+                                           geometry_line=frame.geometry_line + start) for frame in frames)
         properties.extend(replace(p, line=p.line + start, context=" · ".join(filter(None, (step, p.context))))
                           for p in props)
         tables.extend(replace(t, source_line=t.source_line + start, title=" · ".join(filter(None, (step, t.title))))
@@ -100,4 +114,5 @@ def parse_log_report(lines, artifact):
         status = "Normal termination not recorded"
     if len(sections) > 1:
         status += " · multiple-job log"
-    return LogReport(artifact, ranked_properties(properties), tuple(tables), status, tuple(normal_modes))
+    return LogReport(artifact, ranked_properties(properties), tuple(tables), status,
+                     tuple(normal_modes), tuple(optimization_frames))

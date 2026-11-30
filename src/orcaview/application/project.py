@@ -11,6 +11,7 @@ from orcaview import (
     BLOCK_PROJECT_SCHEMA_VERSION, BOND_STYLE_PROJECT_SCHEMA_VERSION, EMPTY_DRAFT_PROJECT_SCHEMA_VERSION,
     HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, INPUT_TEXT_PROJECT_SCHEMA_VERSION, LOG_REPORT_PROJECT_SCHEMA_VERSION,
     NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
+    OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
     SKETCH_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION, __version__,
     SOLVATION_PROJECT_SCHEMA_VERSION, STATE_PROJECT_SCHEMA_VERSION,
 )
@@ -44,7 +45,9 @@ def _payload(session, target):
     document = session.tracked_document
     records = document.records() if document is not None else None
     molecules = [s.molecule for s in records[0]] if records is not None else [session.molecule]
-    if needs_optimization_schema(spec):
+    if session.log_report is not None and session.log_report.optimization_frames:
+        version = OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION
+    elif needs_optimization_schema(spec):
         version = OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION
     elif session.log_report is not None and session.log_report.normal_modes:
         version = NORMAL_MODES_PROJECT_SCHEMA_VERSION
@@ -110,6 +113,8 @@ def _payload(session, target):
             payload["log_report"] = asdict(session.log_report)
             if version < NORMAL_MODES_PROJECT_SCHEMA_VERSION:
                 del payload["log_report"]["normal_modes"]
+            if version < OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION:
+                del payload["log_report"]["optimization_frames"]
     return payload
 
 
@@ -168,7 +173,7 @@ def load_project(path: Path) -> Session:
             SOLVATION_PROJECT_SCHEMA_VERSION, LOG_REPORT_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION,
             BOND_STYLE_PROJECT_SCHEMA_VERSION, EMPTY_DRAFT_PROJECT_SCHEMA_VERSION, SKETCH_PROJECT_SCHEMA_VERSION,
             INPUT_TEXT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION,
-            OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION):
+            OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION, OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION):
         raise ValueError("Unsupported project version. Migrate the project explicitly")
     common = {"schema_version", "software_version", "calculation", "source_path"}
     extra = {"molecule"} if version == LEGACY_PROJECT_SCHEMA_VERSION else {"contract_version", "document"}

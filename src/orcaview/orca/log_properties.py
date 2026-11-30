@@ -5,7 +5,9 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, Sequence, Tuple, Union
 
-from ._native_output import _NUMBER, _finite
+from orcaview.core._validation import integer
+from orcaview.core.models import Atom
+from ._native_output import _COORDINATE_HEADING, _NUMBER, _finite, cartesian_atoms
 
 
 @dataclass(frozen=True)
@@ -18,8 +20,26 @@ class LogProperty:
     context: str = ""
 
 
+@dataclass(frozen=True)
+class OptimizationFrame:
+    energy_line: int
+    geometry_line: int
+    atoms: Tuple[Atom, ...]
+
+    def __post_init__(self):
+        integer(self.energy_line, "Optimization energy line", 1)
+        integer(self.geometry_line, "Optimization geometry line", 1)
+        if self.geometry_line >= self.energy_line:
+            raise ValueError("Optimization coordinates must precede their energy")
+        if not isinstance(self.atoms, tuple) or not self.atoms or any(not isinstance(atom, Atom) for atom in self.atoms):
+            raise ValueError("An optimization frame requires atomic coordinates")
+        for atom in self.atoms:
+            atom.validate()
+
+
 _CYCLE = re.compile(r"\**\s*GEOMETRY OPTIMIZATION CYCLE\s+(\d+)\s*\**", re.I)
 _CYCLE_CONTEXT = re.compile("Optimization step \\d+|Final optimization energy evaluation")
+_ATOM_COUNT = re.compile(r"NUMBER OF ATOMS\s*\.{3,}\s*([0-9]{1,18})", re.I)
 _STAGE_END = re.compile(
     r"ORCA GEOMETRY RELAXATION STEP|(?:THE )?OPTIMIZATION (?:HAS (?:NOT )?CONVERGED|DID NOT CONVERGE)\b.*"
     r"|MAXIMUM NUMBER OF OPTIMIZATION CYCLES REACHED\b.*"
@@ -264,14 +284,17 @@ def _thermochemistry(lines, start, temperature, stage):
                     break
 
 
-def parse_log_properties(lines: Union[str, Sequence[str]]) -> Tuple[LogProperty, ...]:
-    """Collect reported values for one job; the newest value of each series is ranked first."""
+def parse_log_properties(lines: Union[str, Sequence[str]], *, optimization_frames=None) -> Tuple[LogProperty, ...]:
+    """Collect one job's properties and optionally its energy-linked coordinate frames."""
     if isinstance(lines, str):
         lines = lines.splitlines()
     lines = [line.strip() for line in lines]
     items = []
     stage = ""
     energy_stage = ""
+    coordinate_lines = {}
+    expected_atoms = None
+    ambiguous_geometry = False
     for i, line in enumerate(lines):
         if not line or line[0] in "|#-0123456789":
             continue
@@ -301,7 +324,17 @@ def parse_log_properties(lines: Union[str, Sequence[str]]) -> Tuple[LogProperty,
             items.extend(_thermochemistry(lines, i, m[1], stage))
         elif m := _FINAL.fullmatch(line):
             context = _context(energy_stage, "Wavefunction not fully converged" if m[2] else "")
-            items.append(_property("Electronic energy", "Final single-point energy", m[1], "Eh", i, context))
+            item = _property("Electronic energy", "Final single-point energy", m[1], "Eh", i, context)
+            items.append(item)
+            if optimization_frames is not None and item is not None and coordinate_lines and energy_stage and not ambiguous_geometry:
+                angstrom, bohr = coordinate_lines.get("angstrom"), coordinate_lines.get("bohr")
+                try:
+                    atoms = cartesian_atoms(lines, angstrom, bohr)
+                except ValueError:
+                    pass  # Keep the energy point available on incomplete or conflicting output.
+                else:
+                    if expected_atoms is None or expected_atoms == len(atoms):
+                        optimization_frames.append(OptimizationFrame(item.line, angstrom or bohr, atoms))
             # One printed cycle or stationary-point header supplies one curve point.
             # Other properties can still refer to that geometry after its energy.
             energy_stage = ""
@@ -314,11 +347,21 @@ def parse_log_properties(lines: Union[str, Sequence[str]]) -> Tuple[LogProperty,
             items.append(_property("Spin", "⟨S²⟩", m[1], "ℏ²", i, stage))
         elif m := _DISP.fullmatch(line):
             items.append(_property("Electronic energy", "Dispersion model", m[1], "Eh", i, stage))
-        elif m := _CYCLE.fullmatch(line):
-            stage = energy_stage = f"Optimization step {m[1]}"
-        elif line.strip("* ").upper() == "FINAL ENERGY EVALUATION AT THE STATIONARY POINT":
-            stage = energy_stage = "Final optimization energy evaluation"
+        elif (m := _CYCLE.fullmatch(line)) or line.strip("* ").upper() == "FINAL ENERGY EVALUATION AT THE STATIONARY POINT":
+            stage = energy_stage = f"Optimization step {m[1]}" if m else "Final optimization energy evaluation"
+            coordinate_lines.clear()
+            expected_atoms = None
+            ambiguous_geometry = False
         elif stage and _STAGE_END.fullmatch(line.strip("* ")):
             stage = energy_stage = ""
+        elif optimization_frames is not None and energy_stage:
+            if m := _COORDINATE_HEADING.fullmatch(line):
+                unit = m.lastgroup
+                ambiguous_geometry |= unit == "unsupported" or unit in coordinate_lines
+                coordinate_lines[unit] = i + 1
+            elif m := _ATOM_COUNT.fullmatch(line):
+                count = int(m[1])
+                ambiguous_geometry |= expected_atoms is not None and expected_atoms != count
+                expected_atoms = count
 
     return ranked_properties(item for item in items if item is not None)

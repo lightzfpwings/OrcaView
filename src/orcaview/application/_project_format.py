@@ -5,6 +5,7 @@ from dataclasses import asdict, fields
 from orcaview import (ADVANCED_PROJECT_SCHEMA_VERSION, BLOCK_PROJECT_SCHEMA_VERSION, BOND_STYLE_PROJECT_SCHEMA_VERSION,
                       EMPTY_DRAFT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION,
                       INPUT_TEXT_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
+                      OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
                       SKETCH_PROJECT_SCHEMA_VERSION, SOLVATION_PROJECT_SCHEMA_VERSION,
                       STATE_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION)
 from orcaview.core.block_options import BlockOverride
@@ -123,9 +124,12 @@ def _artifact(record):
 
 
 def read_log_report(record, version):
+    from orcaview.orca.log_properties import OptimizationFrame
     from orcaview.orca.log_report import LogProperty, LogReport, SpectrumTable
     from orcaview.orca.normal_modes import NormalMode, NormalModeGroup
-    keys = [f.name for f in fields(LogReport) if f.name != "normal_modes" or version >= NORMAL_MODES_PROJECT_SCHEMA_VERSION]
+    introduced = {"normal_modes": NORMAL_MODES_PROJECT_SCHEMA_VERSION,
+                  "optimization_frames": OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION}
+    keys = [f.name for f in fields(LogReport) if version >= introduced.get(f.name, 0)]
     data = check_fields(record, keys, "LogReport")
     props = tuple(LogProperty(**_fields_for(p, LogProperty)) for p in _array(data["properties"]))
     tables = []
@@ -145,7 +149,12 @@ def read_log_report(record, version):
             modes.append(NormalMode(**mode))
         group["modes"] = tuple(modes)
         groups.append(NormalModeGroup(**group))
-    return LogReport(_artifact(data["source"]), props, tuple(tables), data["status"], tuple(groups))
+    frames = []
+    for raw_frame in _array(data.get("optimization_frames", [])):
+        frame = dict(_fields_for(raw_frame, OptimizationFrame))
+        frame["atoms"] = tuple(Atom(**_fields_for(a, Atom)) for a in _array(frame["atoms"]))
+        frames.append(OptimizationFrame(**frame))
+    return LogReport(_artifact(data["source"]), props, tuple(tables), data["status"], tuple(groups), tuple(frames))
 
 
 def _provenance(record):
