@@ -2,7 +2,7 @@
 
 from PySide6.QtCore import QEvent, QSignalBlocker, QThreadPool, Qt, Signal, Slot
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QMenu,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QMenu,
                                QPushButton, QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from orcaview.application.polymer_sketch import sketch_annotations
@@ -14,6 +14,7 @@ from orcaview.editing.diagnostics import design_diagnostics
 from orcaview.editing.hydrogen_bonds import DEFAULT_ANGLE, DEFAULT_DISTANCE
 from orcaview.editing.rings import CARBON_RING_SIZES, HETEROCYCLES
 from orcaview.gui import typography
+from orcaview.gui.numeric_fields import DecimalField
 from orcaview.gui.biopolymer_dialog import BiopolymerDialog
 from orcaview.gui.bond_button import BondButton
 from orcaview.gui.design_canvas import DesignCanvas
@@ -185,7 +186,7 @@ class DesignPanel(QWidget):
         right.addLayout(coords)
         self.coordinates = []
         for axis in "XYZ":
-            field = QDoubleSpinBox()
+            field = DecimalField()
             field.setObjectName("design" + axis)
             field.setAccessibleName(axis + " (Å)")
             field.setRange(-1e12, 1e12)
@@ -328,13 +329,13 @@ class DesignPanel(QWidget):
         dialog.setWindowTitle(tr("Optimize H-bonds…"))
         form = QFormLayout(dialog)
         form.addRow(QLabel(tr("Targets apply to all marked hydrogen bonds.")))
-        distance = QDoubleSpinBox()
+        distance = DecimalField()
         distance.setRange(.50, 5.)
         distance.setSingleStep(.05)
         distance.setValue(DEFAULT_DISTANCE)
         distance.setSuffix(" Å")
         form.addRow(tr("H···A distance"), distance)
-        angle = QDoubleSpinBox()
+        angle = DecimalField()
         angle.setRange(90., 180.)
         angle.setDecimals(1)
         angle.setValue(DEFAULT_ANGLE)

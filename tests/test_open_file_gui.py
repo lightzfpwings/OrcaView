@@ -92,13 +92,15 @@ class OpenFileWindowTests(unittest.TestCase):
                 self.assertTrue(window.save_project_dialog())
 
             cases = (
-                (window.input_preview.viewport(), examples / "m5_orca/water-sp.out", window.foundation_panel),
+                (window.input_preview.viewport(), examples / "m5_orca/water-sp.out", window.input_page),
                 (window.foundation_panel.viewport, examples / "orbitals/OH.molden.input", window.orbital_panel),
                 (window.orbital_panel.viewport, examples / "orbitals/water-homo.cube", window.orbital_panel),
                 (window.orbital_panel.viewport, project, window.input_page),
             )
             for target, path, page in cases:
                 with self.subTest(path=path.name):
+                    if target is window.foundation_panel.viewport:
+                        window.workspace_tabs.setCurrentWidget(window.foundation_panel)
                     previous = window.session
                     self._drop(target, [QUrl.fromLocalFile(str(path))])
                     self._wait(lambda: window.session is not previous)

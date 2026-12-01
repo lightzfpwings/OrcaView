@@ -2,9 +2,11 @@
 
 from contextlib import contextmanager
 import hashlib
+from io import BytesIO
 import json
+import ntpath
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import stat
@@ -17,6 +19,8 @@ import zipfile
 
 MANIFEST = Path("python/orcaview-files.json")
 _BACKUP_MARK = ".orcaview-previous.json"
+_BACKUP_EXE_DIGEST = ".orcaview-previous-exe.sha256"
+_CLEANUP_RECEIPT = "cleanup.json"
 _MIGRATED_EXAMPLES = ".orcaview-example-folders-v1"
 _EXAMPLE_CATEGORIES = (("crystal.cif", "Structure-import"), ("water-wb97m2.inp", "ORCA-inputs"))
 
@@ -33,7 +37,14 @@ def _real_file(path):
     return not _linked(path) and path.is_file()
 
 
-def windows_inventory(root):
+def _valid_windows_file(key):
+    reserved = getattr(ntpath, "isreserved", lambda part: PureWindowsPath(part).is_reserved())
+    return ((key == "LICENSE" or key.startswith("Examples/"))
+            and all(part not in ("", ".", "..") and not reserved(part)
+                    and not re.search(r'[\\:<>|"?*\x00-\x1f]|[. ]$', part) for part in key.split("/")))
+
+
+def windows_manifest(root):
     """Read the identity and example checksums embedded in the Windows launcher."""
     launcher = root / "OrcaView.exe"
     if _linked(root) or not _real_file(launcher):
@@ -51,12 +62,17 @@ def windows_inventory(root):
         if (data["format"] != "orcaview-windows-portable-v1" or not isinstance(files, dict)
                 or not isinstance(data["version"], str) or "LICENSE" not in files or len(files) < 2):
             return None
-        if all((key == "LICENSE" or key.startswith("Examples/")) and isinstance(value, str)
+        if all(_valid_windows_file(key) and isinstance(value, str)
                and re.fullmatch(r"[0-9a-f]{64}", value) for key, value in files.items()):
-            return files
+            return data
     except (KeyError, TypeError, ValueError, OSError, RuntimeError, zipfile.BadZipFile):
         pass
     return None
+
+
+def windows_inventory(root):
+    manifest = windows_manifest(root)
+    return manifest["files"] if manifest else None
 
 
 def installation(root, windows):
@@ -221,6 +237,17 @@ def _move(source, destination):
             time.sleep(.2)
 
 
+def _retry_sharing(operation):
+    deadline = time.monotonic() + (5 if os.name == "nt" else 0)
+    while True:
+        try:
+            return operation()
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.2)
+
+
 def _remove_update_workspace(work):
     def retry(function, filename, error):
         if (os.name == "nt" and function in (os.unlink, os.rmdir) and isinstance(error[1], PermissionError)
@@ -230,7 +257,69 @@ def _remove_update_workspace(work):
         else:
             raise error[1]
 
-    shutil.rmtree(work, onerror=retry)
+    _retry_sharing(lambda: shutil.rmtree(work, onerror=retry))
+
+
+def _cleanup_receipt(target):
+    return {"target": str(target), "installed": fingerprint(target, True)}
+
+
+def _finish_windows_cleanup(work):
+    # Keep the commit receipt readable even if Windows denies deletion midway.
+    previous = work / "previous"
+    if previous.exists():
+        _remove_update_workspace(previous)
+    for name in ("ready", "update.json", "update-error.txt", _CLEANUP_RECEIPT):
+        _retry_sharing(lambda: (work / name).unlink(missing_ok=True))
+    _retry_sharing(work.rmdir)
+
+
+def _resume_windows_cleanup(target, candidates):
+    if not candidates:
+        return
+    manifest = windows_manifest(target)
+    if manifest is None:
+        return
+    expected = _cleanup_receipt(target)
+    allowed = {"previous", "ready", "update.json", "update-error.txt", _CLEANUP_RECEIPT}
+    for work in candidates:
+        if not valid_workdir(work, target) or not work.is_dir():
+            continue
+        receipt = work / _CLEANUP_RECEIPT
+        if not (_real_file(receipt) or _real_file(work / "update-error.txt")):
+            continue
+        try:
+            entries = {path.name for path in work.iterdir()}
+        except FileNotFoundError:
+            continue
+        if not entries or entries - allowed or any(_linked(work / name) for name in entries):
+            continue
+        try:
+            if _real_file(receipt):
+                if json.loads(receipt.read_bytes()) != expected:
+                    continue
+            else:
+                # a91 had no receipt. Its explicit post-commit error plus the
+                # original launcher's identity distinguishes it from a failed rollback.
+                plan, error = work / "update.json", work / "update-error.txt"
+                if not (_real_file(plan) and _real_file(error) and _real_file(work / "ready")
+                        and (work / "previous").is_dir()):
+                    continue
+                data = json.loads(plan.read_bytes())
+                notice = (f"OrcaView update needs attention.\nThe new version is installed, but its temporary files "
+                          f"could not be removed: {work}\nInstallation: {target}\nUpdate log: {work}")
+                if (not isinstance(data, dict) or data.get("windows") is not True or data.get("target") != str(target)
+                        or data.get("package") != f"OrcaView-{manifest['version']}-Windows-x64-portable"
+                        or not re.fullmatch("[0-9a-f]{32}", str(data.get("helper_token")))
+                        or error.read_text(encoding="utf-8") != notice):
+                    continue
+                old = work / "previous/OrcaView.exe"
+                if os.path.lexists(old) and (not _real_file(old) or data.get("expected") != fingerprint(old.parent, True)):
+                    continue
+                receipt.write_text(json.dumps(expected), encoding="utf-8")
+        except (ValueError, FileNotFoundError):
+            continue
+        _finish_windows_cleanup(work)
 
 
 def activate(staged, target, windows, expected, *, relaunch=False):
@@ -244,6 +333,8 @@ def activate(staged, target, windows, expected, *, relaunch=False):
     with _exclusive(target):
         if not installation(target, windows) or fingerprint(target, windows) != expected:
             raise ValueError("The installation has changed. Check for updates again.")
+        if windows:
+            _resume_windows_cleanup(target, [p for p in target.parent.glob(".orcaview-install-*") if p != work])
         _move(target, saved)
         published = False
         try:
@@ -260,7 +351,12 @@ def activate(staged, target, windows, expected, *, relaunch=False):
                 raise OSError(f"Could not restore the installation. The previous version is at {saved}") from exc
             raise
         try:
-            _remove_update_workspace(work)
+            if windows:
+                (work / _CLEANUP_RECEIPT).write_text(json.dumps(_cleanup_receipt(target)), encoding="utf-8")
+                _retire_windows_backup(target)
+                _finish_windows_cleanup(work)
+            else:
+                _remove_update_workspace(work)
         except OSError as exc:
             raise OSError(f"The new version is installed, but its temporary files could not be removed: {work}") from exc
     return target / launcher
@@ -364,6 +460,123 @@ def _restore_windows_categories(dest, old_inventory, current):
     return bool(renamed)
 
 
+def _windows_stock(target, inventory):
+    # A frozen updater may have copied edited examples over the new ones.
+    # Verify the entire seed before changing any files in the active installation.
+    with zipfile.ZipFile(target / "OrcaView.exe") as launcher:
+        name = "python/orcaview-windows-stock.zip"
+        if name not in launcher.namelist():
+            return None
+        with zipfile.ZipFile(BytesIO(launcher.read(name))) as seed:
+            if set(seed.namelist()) != set(inventory):
+                raise ValueError("The bundled Windows file inventory is incomplete.")
+            stock = {key: seed.read(key) for key in inventory}
+    if any(hashlib.sha256(data).hexdigest() != inventory[key] for key, data in stock.items()):
+        raise ValueError("The bundled Windows files could not be verified.")
+    return stock
+
+
+def _retire_windows_backup(target):
+    backup = target.with_name(target.name + ".previous")
+    mark = backup / _BACKUP_MARK
+    if _linked(backup) or not _real_file(mark):
+        return
+    try:
+        owner = json.loads(mark.read_bytes())
+    except ValueError:
+        return
+    if not isinstance(owner, str) or Path(owner) != target:
+        return
+    current = windows_inventory(target)
+    if current is None or not _real_file(backup / "OrcaView.exe"):
+        return
+    check_replace_directory(target)
+    old = windows_inventory(backup)
+    if old is None:
+        old = _manifest(backup)
+    else:
+        digest_file = backup / _BACKUP_EXE_DIGEST
+        if _real_file(digest_file) and digest_file.stat().st_size == 64:
+            old["OrcaView.exe"] = digest_file.read_text(encoding="ascii")
+    if old.get("OrcaView.exe") != _digest(backup / "OrcaView.exe"):
+        return
+
+    # A frozen updater can still hold its byte-range lock while launching us.
+    lock = target.with_name("." + target.name + ".update-lock")
+
+    def release_old_lock():
+        if _real_file(lock) and lock.stat().st_size <= 1 and lock.read_bytes() in (b"", b"0"):
+            lock.unlink()
+
+    _retry_sharing(release_old_lock)
+    recovered = None
+
+    def keep(path, root):
+        nonlocal recovered
+        if recovered is None:
+            recovered = Path(tempfile.mkdtemp(prefix=target.name + ".recovered-files-", dir=target.parent))
+        relative = path.relative_to(root)
+        installed = recovered / "installed"
+        other = installed / relative
+        if (root == backup and _real_file(path) and all(not _linked(installed / p) for p in relative.parents)
+                and _real_file(other) and _digest(path) == _digest(other)):
+            return  # Already recovered the same bytes from the active tree.
+        dest = recovered / ("previous" if root == backup else "installed") / relative
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        _move(path, dest)
+
+    def visit(directory, root, files, folders):
+        for path in directory.iterdir():
+            key = path.relative_to(root).as_posix()
+            if key == "OrcaView.exe":
+                continue
+            if root == backup and key in ignored:
+                continue
+            if _linked(path):
+                keep(path, root)
+            elif key in folders and path.is_dir():
+                visit(path, root, files, folders)
+            elif key in files and _real_file(path) and _digest(path) == files[key]:
+                continue
+            elif root == target and key in old and _real_file(path) and _digest(path) == old[key]:
+                path.unlink()
+            elif path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
+            else:
+                keep(path, root)
+
+    def folders(files):
+        return {parent.as_posix() for key in files for parent in Path(key).parents}
+
+    ignored = {_BACKUP_MARK}
+    if _real_file(backup / _MIGRATED_EXAMPLES) and (backup / _MIGRATED_EXAMPLES).read_bytes() == b"1":
+        ignored.add(_MIGRATED_EXAMPLES)
+    if _real_file(backup / _BACKUP_EXE_DIGEST) and (backup / _BACKUP_EXE_DIGEST).read_bytes() == old["OrcaView.exe"].encode():
+        ignored.add(_BACKUP_EXE_DIGEST)
+    if _real_file(backup / MANIFEST) and MANIFEST.as_posix() not in old and _manifest(backup) == old:
+        ignored.add(MANIFEST.as_posix())
+
+    stock = _windows_stock(target, current)
+    if stock is not None:
+        visit(target, target, current, folders(current))
+        for key, data in stock.items():
+            path = target / key
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("xb") as stream:
+                    stream.write(data)
+
+    visit(backup, backup, old, folders(old))
+    # Transfer the complete stock backup to the same retryable cleanup path
+    # used for normal updates. Its identity survives a partially deleted tree.
+    work = Path(tempfile.mkdtemp(prefix=".orcaview-install-", dir=target.parent))
+    try:
+        (work / _CLEANUP_RECEIPT).write_text(json.dumps(_cleanup_receipt(target)), encoding="utf-8")
+        _move(backup, work / "previous")
+    finally:
+        _finish_windows_cleanup(work)
+
+
 def restore_examples_after_update(target, *, windows):
     """Reconcile the sample folders once after a verified a42/a43 upgrade."""
     if _linked(target):
@@ -390,7 +603,7 @@ def restore_examples_after_update(target, *, windows):
                 stream.write(b"1")
 
 
-def restore_examples_on_launch():
+def finish_portable_update_on_launch():
     if sys.platform == "win32":
         name = os.environ.get("ORCAVIEW_PORTABLE_EXE", "")
         exe = Path(name)
@@ -406,10 +619,17 @@ def restore_examples_on_launch():
         return
     try:
         restore_examples_after_update(target, windows=sys.platform == "win32")
+        if sys.platform == "win32" and not _linked(target):
+            target = target.resolve()
+            candidates = list(target.parent.glob(".orcaview-install-*"))
+            if candidates or target.with_name(target.name + ".previous").is_dir():
+                with _exclusive(target, wait=True):
+                    _resume_windows_cleanup(target, candidates)
+                    _retire_windows_backup(target)
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         # An unavailable file or simultaneous update may be retried next time.
         if sys.stderr is not None:
-            print(f"Could not restore examples: {error}", file=sys.stderr)
+            print(f"Could not finish OrcaView update cleanup: {error}", file=sys.stderr)
 
 
 def valid_workdir(work, target):

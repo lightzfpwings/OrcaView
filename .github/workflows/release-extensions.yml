@@ -14,6 +14,43 @@ permissions:
   contents: read
 
 jobs:
+  windows-upgrade:
+    name: Windows portable upgrade from a90 and a91
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag || github.event.release.tag_name }}
+      - uses: actions/setup-python@v5
+        if: hashFiles('packaging/check_windows_upgrade.py') != ''
+        with:
+          python-version: '3.13'
+      - name: Download the current and historical Windows ZIPs and checksums
+        if: hashFiles('packaging/check_windows_upgrade.py') != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for version in a90 a91; do
+            gh release download "v0.1.0$version" --repo "$GITHUB_REPOSITORY" --dir "assets/$version" --pattern '*-Windows-x64-portable.zip' --pattern 'SHA256UMS.txt'
+          done
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir assets --pattern '*-Windows-x64-portable.zip' --pattern 'SHA256UMS.txt'
+      - name: Upgrade in place and verify every installed file
+        if: hashFiles('packaging/check_windows_upgrade.py') != ''
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PYTHONPATH: src
+        run: |
+          python -m unittest discover -s tests -p test_update_download.py -v
+          options=()
+          if [[ "$EVENT" == release ]]; then options+=(--published); fi
+          python packaging/check_windows_upgrade.py assets "$RELEASE_TAG" "${options[@]}"
+
   verify:
     name: ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}

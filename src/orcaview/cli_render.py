@@ -227,6 +227,7 @@ def _camera(view, args):
 def _configure_window(window, args, *, already_open=False):
     from orcaview.application.structure_import import OpenedTrajectory, open_file_format
     from orcaview.cli_io import load_session
+    from orcaview.gui.result_import import LogJobChoices
 
     page = {"input": window.input_page, "design": window.design_panel, "result": window.foundation_panel,
             "orbitals": window.orbital_panel}
@@ -241,7 +242,9 @@ def _configure_window(window, args, *, already_open=False):
             QTimer.singleShot(0, lambda: window.open_gbw(path, lambda: _configure_window(window, args, already_open=True)))
             return
         default = None if fmt == "orca-output" else window.default_calculation
-        session = load_session(path, finite=args.finite, calculation=default, allow_trajectory=True)
+        log_for_input = fmt == "orca-output" and args.workspace in (None, "input") and not selected_result
+        session = load_session(path, finite=args.finite, calculation=default, allow_trajectory=True,
+                               log_for_input=log_for_input)
         if isinstance(session, OpenedTrajectory):
             if selected_result:
                 raise ValueError("An XYZ trajectory has frames but no calculated datasets.")
@@ -252,12 +255,21 @@ def _configure_window(window, args, *, already_open=False):
             dialog.preview.viewport.set_appearance(settings, colors)
             return
         project = str(path) if fmt == "orcaview-project" else None
-        if project is None and session.log_report is not None and not session.molecule.atoms:
+        if isinstance(session, LogJobChoices):
+            if args.screenshot and len(session.jobs) > 1:
+                if args.workspace == "input":
+                    raise ValueError("Open the compound log interactively to choose an input job")
+                window._show_log_only(path, session.report)
+            elif not window._choose_log_job(path, session, mark_dirty=False):
+                return
+        elif project is None and session.log_report is not None and not session.molecule.atoms:
             if selected_result:
                 raise ValueError("This log contains no bound molecular dataset or geometry")
             if args.workspace in ("input", "design"):
                 raise ValueError("The log contains results only. Open it in the Result workspace")
             window._show_log_only(path, session.log_report)
+        elif log_for_input:
+            window._show_native_result(path, session, show_input=True, mark_dirty=False)
         else:
             if session.log_report is not None or session.document.records()[1]:
                 window.open_result_session(session, mark_dirty=False, project_path=project, opened_path=path, message="")

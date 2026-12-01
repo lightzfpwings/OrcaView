@@ -1,8 +1,9 @@
 """Shared camera controls for molecular structures and vibrational motion."""
 
 from PySide6.QtCore import QSize
-from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
+from orcaview.gui.numeric_fields import DecimalField
 from orcaview.gui.view_icons import rotation_icon
 from orcaview.i18n import tr
 
@@ -29,7 +30,7 @@ class ViewControls(QWidget):
         layout = QHBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
-        self.rotation_angle = QDoubleSpinBox()
+        self.rotation_angle = DecimalField()
         self.rotation_angle.setObjectName("rotationAngle")
         self.rotation_angle.setRange(0, 360)
         self.rotation_angle.setDecimals(2)

@@ -15,13 +15,14 @@ from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QCompleter, QDialog, QDockWidget, QFileDialog, QFrame,
     QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QSizePolicy, QSpinBox, QTabWidget, QToolBar,
+    QPushButton, QSizePolicy, QTabWidget, QToolBar,
     QVBoxLayout, QWidget,
 )
 
 from orcaview import __version__
 from orcaview.appearance import AppearanceStore
 from orcaview.gui import typography
+from orcaview.gui.numeric_fields import IntegerField
 from orcaview.i18n import diagnostic_text, tr
 from orcaview.application.document import MoleculeDocument
 from orcaview.application.project import load_project, save_project
@@ -53,15 +54,16 @@ from orcaview.gui.gbw_dialog import GbwOpenDialog
 from orcaview.gui.inspector_controls import apply_inspector_control_style
 from orcaview.gui.inspector_form import InspectorForm, InspectorLabel, InspectorScrollArea
 from orcaview.gui.language_settings import LanguageDialog, load_interface_language
-from orcaview.gui.log_input_dialog import LogInputDialog
 from orcaview.gui.manual import ManualDialog
 from orcaview.gui.native_input import edit_native_input
 from orcaview.gui.orbital_panel import OrbitalPanel
 from orcaview.gui.preview_tabs import InputPreview, PreviewTabBar
 from orcaview.gui.project_navigation import ProjectNavigationTree
 from orcaview.gui.result_demo import build_result_demo
-from orcaview.gui.result_display import display_file_name
-from orcaview.gui.result_import import SummaryView, read_native_session, read_summary_view
+from orcaview.gui.result_display import display_file_name, report_text
+from orcaview.gui.result_import import (
+    LogJobChoices, SummaryView, active_log_job, read_log_for_input, read_native_session, read_summary_view,
+)
 from orcaview.gui.structure_image_dialog import StructureImageDialog
 from orcaview.gui.trajectory_dialog import TrajectoryDialog
 from orcaview.gui.update_dialog import UpdateDialog
@@ -72,6 +74,7 @@ from orcaview.gui.workspace_columns import WorkspaceColumns
 from orcaview.gui.workspace_transition import WorkspaceTabs, WorkspaceTransition
 from orcaview.io.xyz import parse_xyz
 from orcaview.orca.input import render_input
+from orcaview.orca.log_input import native_continuation_input
 from orcaview.orca.preview import parse_preview
 from orcaview.results import OrcaImportError
 
@@ -159,6 +162,7 @@ class MainWindow(QMainWindow):
         self._workspace_version = 0
         self._reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="orcaview-import")
         self._read_future = None
+        self._input_log = False
         self._after_open = None
         self._read_cancel = None
         self._update_dialog = None
@@ -220,7 +224,7 @@ class MainWindow(QMainWindow):
         self.design_panel.new_requested.connect(self._new_design)
         self.foundation_panel.design_requested.connect(self._design_result)
         self.foundation_panel.frame_requested.connect(self._use_frame_for_task)
-        self.foundation_panel.log_input_requested.connect(self._show_log_inputs)
+        self.foundation_panel.continue_input_requested.connect(self._continue_log_in_input)
         self.viewport.selection_changed.connect(self._selection_changed)
         for viewport in self._viewports:
             viewport.selection_changed.connect(self._update_structure_image_action)
@@ -416,7 +420,7 @@ class MainWindow(QMainWindow):
         self.tree_dock = self._dock(tr("Project navigation"), self.tree, Qt.DockWidgetArea.LeftDockWidgetArea)
 
     def _spin(self, minimum, maximum, value):
-        control = QSpinBox()
+        control = IntegerField()
         control.setRange(minimum, maximum)
         control.setValue(value)
         control.valueChanged.connect(self._settings_changed)
@@ -526,6 +530,9 @@ class MainWindow(QMainWindow):
         self.export_button.setStyleSheet("padding: 8px 4px;")
         self.export_button.clicked.connect(self.export_input)
         layout.addWidget(self.export_button)
+        self.log_native_button = QPushButton(tr("Edit full log input…"))
+        self.log_native_button.clicked.connect(self._edit_full_log_input)
+        layout.addWidget(self.log_native_button)
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
         layout.addWidget(line)
@@ -725,7 +732,6 @@ class MainWindow(QMainWindow):
         self.tabs.setDocumentMode(True)
         self.input_preview = InputPreview()
         self.input_preview.setFont(typography.preview_font())
-        self.input_preview.setToolTip(tr("Edit the input here. Move the pointer outside or press Tab to apply. Escape discards the pending edit."))
         self.input_preview.editingFinished.connect(self._commit_preview_edit)
         self.input_preview.revertRequested.connect(self._revert_preview_edit)
         self.input_preview.textChanged.connect(self._preview_edited)
@@ -769,6 +775,8 @@ class MainWindow(QMainWindow):
         self._workspace_version += 1
         self._loading = True
         self.input_preview.pending = False
+        job = active_log_job(self.session)
+        self._log_settings = self.session.log_report.settings_for_job(job) if self.session.log_report else None
         self.method_form.setEnabled(True)
         self.block_options.setEnabled(True)
         self._load_calculation_controls()
@@ -783,8 +791,11 @@ class MainWindow(QMainWindow):
         self.design_panel.set_document(self.session.document)
         self.foundation_panel.set_document(self.session.document, input_path=self.session.source_path,
                                            project_path=project_path)
-        report_only = (self.session.log_report is not None and not molecule.atoms
-                       and self.session.document.head.parent is None)
+        report_only = bool(job) or (self.session.log_report is not None and not molecule.atoms
+                                    and self.session.document.head.parent is None)
+        self.log_native_button.setVisible(bool(molecule.atoms and self._log_settings and self._log_settings.needs_native_input))
+        self.log_native_button.setToolTip("\n".join(diagnostic_text(line) for line in self._log_settings.error.splitlines())
+                                         if self._log_settings else "")
         self.foundation_panel.set_log_report(self.session.log_report, standalone=report_only,
                                              opened_path=opened_path or project_path)
         self._update_title()
@@ -992,7 +1003,7 @@ class MainWindow(QMainWindow):
             dialog.deleteLater()
 
     def open_result_session(self, session, dataset_id=None, *, mark_dirty=True, project_path=None, opened_path=None,
-                            message=None, timeout_ms=8000):
+                            message=None, timeout_ms=8000, show_input=False):
         """Display a validated session after its caller has handled unsaved edits."""
         document = session.document
         datasets = document.records()[1]
@@ -1007,9 +1018,11 @@ class MainWindow(QMainWindow):
         self.session = session
         self._load_controls(project_path=project_path, opened_path=opened_path)
         if session.molecule.atoms or self.foundation_panel.showing_independent_log:
-            self.workspace_tabs.setCurrentWidget(self.foundation_panel)
+            self.workspace_tabs.setCurrentWidget(self.input_page if show_input else self.foundation_panel)
             if selected is not None:
                 self.foundation_panel.view_dataset(selected.dataset_id)
+            if show_input:
+                self.tabs.setCurrentWidget(self.input_preview)
             if self.foundation_panel.showing_independent_log and message is None:
                 self.statusBar().clearMessage()
             else:
@@ -1186,8 +1199,20 @@ class MainWindow(QMainWindow):
                 peak = spec.peak_maxcore_per_process
                 self.memory_hint.setText(tr("Highest configured module budget: {peak:,} MB per process, {total:,} MB total",
                                             peak=peak, total=peak * cores))
-            self.input_preview.display(text, self.session.document.head.ref)
-            self.validation.setText(self.validation.reserve_text)
+            hint = self.validation.reserve_text
+            native_text = None
+            if self._log_settings is not None and self._log_settings.needs_native_input:
+                molecule = replace(self.session.molecule, charge=charge, multiplicity=multiplicity)
+                native_text = native_continuation_input(self._log_settings, molecule, calculation=spec)
+                if native_text is not None:
+                    text = native_text
+                    hint = tr("Full log input is ready to export. Use “Edit full log input” to edit its native directives.")
+                else:
+                    hint = tr("The preview uses the form settings. The original directives are available in “Edit full log input”.")
+            self.input_preview.display(text, self.session.document.head.ref, editable=native_text is None)
+            self.input_preview.setToolTip(hint if native_text is not None else tr(
+                "Edit the input here. Move the pointer outside or press Tab to apply. Escape discards the pending edit."))
+            self.validation.setText(hint)
             self.validation.setToolTip(self.validation.text())
             self.validation.setStyleSheet("color: #466446; padding: 8px 0;")
             self.export_button.setEnabled(True)
@@ -1248,7 +1273,7 @@ class MainWindow(QMainWindow):
             if fmt == "orcaview-project":
                 self._open_project_path(str(path))
             elif fmt == "orca-output":
-                self._start_read(path, read_native_session)
+                self._start_read(path, read_log_for_input)
             elif fmt == "orca-gbw":
                 self.open_gbw(path)
             elif fmt == "xyz" and path.stat().st_size <= 64 * 1024:
@@ -1347,19 +1372,22 @@ class MainWindow(QMainWindow):
         if path:
             self._start_read(Path(path), read_native_session)
 
-    def _show_native_result(self, path, session):
-        self.open_result_session(session, opened_path=path, message=tr("Imported structure and results from {path.name}. The project can now be saved.", path=path))
+    def _show_native_result(self, path, session, *, show_input=False, mark_dirty=True):
+        self.open_result_session(session, opened_path=path, show_input=show_input, mark_dirty=mark_dirty,
+                                 message=tr("Imported structure and results from {path.name}. The project can now be saved.", path=path))
         self.log.appendPlainText(tr("Imported results from {path} into a separate project.", path=path))
-        settings = session.log_report.settings_for_job("") if session.log_report else None
-        if settings is not None:
-            self._show_imported_settings_status(settings)
-
-    def _show_imported_settings_status(self, settings):
-        if settings.error:
-            message = tr("Some original ORCA settings require review. See Log input settings.")
+        settings = self._log_settings
+        if settings is None:
+            message = tr("Geometry loaded. The log has no unambiguous input settings for this structure.")
+        elif settings.calculation is None:
+            message = tr("Geometry loaded. The form uses defaults. Edit the full log input to keep the original calculation.")
+        elif settings.needs_native_input:
+            message = tr("Matched settings are in Input. Review the full log input for any remaining settings.")
         else:
             message = tr("Loaded calculation settings from the ORCA log.")
         self.log.appendPlainText(message)
+        if settings is not None and settings.error:
+            self.log.appendPlainText("\n".join(diagnostic_text(line) for line in settings.error.splitlines()))
         self.statusBar().showMessage(message, 10000)
 
     def open_output(self):
@@ -1399,12 +1427,41 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(tr("Viewing separate log {path.name}. The current project is retained.", path=path), 8000)
 
-    def _show_log_inputs(self):
+    def _edit_full_log_input(self):
+        settings = self._log_settings
+        if settings is None:
+            return
+        text = (native_continuation_input(settings, self.session.molecule, calculation=self.session.calculation)
+                or native_continuation_input(settings, self.session.molecule))
+        if text is None:
+            self._error(ValueError(tr("The original coordinate syntax cannot be replaced with the current geometry.")))
+            return
+        edit_native_input(self, text)
+
+    def _continue_log_in_input(self):
         report = self.foundation_panel.log_report
-        if report is not None and report.input_settings:
-            dialog = LogInputDialog(report.input_settings, self)
-            dialog.exec()
-            dialog.deleteLater()
+        if report is None or not self.open_file_action.isEnabled():
+            return
+        if report is self.session.log_report and self.session.molecule.atoms:
+            self.workspace_tabs.setCurrentWidget(self.input_page)
+            self.tabs.setCurrentWidget(self.input_preview)
+        elif report.source.path_hint:
+            self._start_read(Path(report.source.path_hint), read_log_for_input, None, report.source.sha256)
+
+    def _choose_log_job(self, path, choices, *, mark_dirty=True):
+        jobs = choices.jobs
+        if len(jobs) > 1:
+            labels = [report_text(job.settings.job) for job in jobs]
+            selected, ok = QInputDialog.getItem(self, tr("Continue in Input"), tr("Choose the job to continue"),
+                                                labels, len(labels) - 1, False)
+            if not ok:
+                self._show_log_only(path, choices.report)
+                return False
+            job = jobs[labels.index(selected)]
+        else:
+            job, = jobs
+        self._show_native_result(path, job.session(choices.report), show_input=True, mark_dirty=mark_dirty)
+        return True
 
     def _frame_task_settings(self, selection):
         molecule = selection.record.molecule
@@ -1413,8 +1470,11 @@ class MainWindow(QMainWindow):
         report = self.foundation_panel.log_report
         from_log = report is not None and report.source in selection.provenance.parents
         # A separate report borrows settings only from the job that produced this frame.
-        separate_log = from_log and (self.session.log_report is not report or not current.atoms)
+        separate_log = from_log and (self.session.log_report is not report or not current.atoms
+                                     or active_log_job(self.session) != selection.job)
         settings = report.settings_for_job(selection.job) if separate_log else None
+        if separate_log:
+            spec = CalculationSpec()
         if not separate_log and self.input_preview.pending:
             current, _, spec, _ = parse_preview(self.input_preview.toPlainText(), current, spec)
         if settings is not None and settings.calculation is not None:
@@ -1478,6 +1538,7 @@ class MainWindow(QMainWindow):
 
     def _start_read(self, path, reader, *args, after_open=None):
         self._read_origin = self._read_context()
+        self._input_log = reader is read_log_for_input
         self._after_open = after_open
         self._read_path = path
         self.open_file_action.setEnabled(False)
@@ -1505,7 +1566,7 @@ class MainWindow(QMainWindow):
                 self.cancel_read_button.setText(tr("Discard open request"))
                 self.statusBar().showMessage(tr("{path.name} is ready to open once the current operation is complete.", path=path))
             else:
-                if isinstance(result, (Session, OpenedStructure, PreparedMolden)) and not self._guard_discard():
+                if isinstance(result, (Session, OpenedStructure, PreparedMolden, LogJobChoices)) and not self._guard_discard():
                     if isinstance(result, PreparedMolden):
                         result.folder.cleanup()
                     self._reset_reader()
@@ -1527,12 +1588,13 @@ class MainWindow(QMainWindow):
         if self._pending_result is None:
             return
         path, result = self._pending_result
-        if isinstance(result, (Session, OpenedStructure, PreparedMolden)) and not self._guard_discard():
+        if isinstance(result, (Session, OpenedStructure, PreparedMolden, LogJobChoices)) and not self._guard_discard():
             return
         self._display_read_result(path, result)
 
     def _display_read_result(self, path, result):
         after_open = self._after_open
+        input_log = self._input_log
         self._reset_reader()
         if isinstance(result, PreparedMolden):
             path = result.destination
@@ -1550,7 +1612,9 @@ class MainWindow(QMainWindow):
             dialog.setDefaultButton(QMessageBox.StandardButton.No)
             if dialog.exec() == QMessageBox.StandardButton.Yes:
                 fmt = open_file_format(path, result.raw)
-                reader = read_native_session if fmt == "orca-output" else read_structure_file
+                reader = read_structure_file
+                if fmt == "orca-output":
+                    reader = read_log_for_input if input_log else read_native_session
                 self._start_read(path, reader, result, after_open=after_open)
             else:
                 self.statusBar().showMessage(tr("Periodic structures are unsupported."), 8000)
@@ -1579,15 +1643,20 @@ class MainWindow(QMainWindow):
             if after_open:
                 after_open()
         elif isinstance(result, Session):
-            self._show_native_result(path, result)
+            self._show_native_result(path, result, show_input=input_log)
+        elif isinstance(result, LogJobChoices):
+            self._choose_log_job(path, result)
         elif isinstance(result, OpenedTrajectory):
             self._show_trajectory(path, result)
         elif isinstance(result, SummaryView):
             self._show_summary(path, result)
         else:
             self._show_log_only(path, result)
+            if input_log:
+                self.statusBar().showMessage(tr("The log has no unambiguous structure to load into Input."), 10000)
 
     def _reset_reader(self):
+        self._input_log = False
         self._read_timer.stop()
         self._after_open = None
         self._read_cancel = None

@@ -11,17 +11,19 @@ from orcaview.application.structure_import import (
 )
 from orcaview.core.models import CalculationSpec, Molecule
 from orcaview.core.provenance import Provenance
-from orcaview.gui.result_import import read_native_session
+from orcaview.gui.result_import import LogJobChoices, read_log_for_input, read_native_session
 from orcaview.orca.log_report import LogReport
 from orcaview.io.atomic_file import write_bytes
 
 
-def load_session(path, *, finite=False, calculation=None, allow_trajectory=False):
+def load_session(path, *, finite=False, calculation=None, allow_trajectory=False, log_for_input=False):
     source = Path(path).expanduser().resolve()
     fmt = open_file_format(source)
     if fmt == "orcaview-project":
         return load_project(source)
-    reader = read_native_session if fmt == "orca-output" else read_structure_file
+    reader = read_structure_file
+    if fmt == "orca-output":
+        reader = read_log_for_input if log_for_input else read_native_session
     result = reader(source)
     if isinstance(result, PeriodicFile):
         if not finite:
@@ -29,6 +31,8 @@ def load_session(path, *, finite=False, calculation=None, allow_trajectory=False
         result = reader(source, result)
     if isinstance(result, OpenedStructure):
         return result.session(calculation or CalculationSpec())
+    if isinstance(result, LogJobChoices):
+        return result
     if isinstance(result, OpenedTrajectory):
         if allow_trajectory:
             return result

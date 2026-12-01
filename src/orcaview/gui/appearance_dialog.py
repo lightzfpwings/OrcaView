@@ -2,13 +2,14 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
 )
 
 from orcaview.appearance import (
     BOND_DISTANCE_RANGE, MODEL_LABELS, SCALE_RANGE, AppearanceSettings, read_palette,
 )
+from orcaview.gui.numeric_fields import DecimalField
 from orcaview.gui.file_dialogs import document_directory
 from orcaview.i18n import diagnostic_text, tr
 
@@ -74,7 +75,7 @@ class AppearanceDialog(QDialog):
 
     @staticmethod
     def _spin_box(bounds, step):
-        spin = QDoubleSpinBox()
+        spin = DecimalField()
         spin.setRange(*bounds)
         spin.setDecimals(2)
         spin.setSingleStep(step)

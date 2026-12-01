@@ -97,13 +97,15 @@ class NormalModeParsingTests(unittest.TestCase):
             log.unlink()
             self.assertEqual(load_project(target).log_report, session.log_report)
             data = json.loads(target.read_text())
-            self.assertEqual(data["schema_version"], 19)
+            self.assertTrue(data["calculation"]["numerical_frequency"])
+            self.assertEqual(data["schema_version"], 20)
             data["log_report"]["normal_modes"][0]["modes"][0]["displacements"].pop()
             target.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError, "geometry"):
                 load_project(target)
             data["schema_version"] = 13
             del data["calculation"]["opt_convergence"]
+            del data["calculation"]["numerical_frequency"]
             for key in ("optimization_frames", "irc_paths", "neb_paths", "input_settings"):
                 del data["log_report"][key]
             target.write_text(json.dumps(data))

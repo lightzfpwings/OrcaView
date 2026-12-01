@@ -5,6 +5,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from orcaview.cli_io import load_session
 
@@ -73,6 +74,9 @@ class NewFrameTaskTests(unittest.TestCase):
         window._read_future.result(timeout=10)
         window._finish_read()
         window.dirty = False
+        self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
+        self.assertIs(window.tabs.currentWidget(), window.input_preview)
+        self.assertAlmostEqual(window.viewport.molecule.atoms[0].z, -.009906)
         self.assertEqual(window.method.currentData(), "B3LYP")
         self.assertEqual(window.basis.currentData(), "def2-SVP")
         self.assertEqual(window.job.currentData(), "OPT_FREQ")
@@ -80,6 +84,7 @@ class NewFrameTaskTests(unittest.TestCase):
         self.assertEqual(window.maxcore.value(), 500)
         window.maxcore.setValue(768)
         panel = window.foundation_panel
+        window.workspace_tabs.setCurrentWidget(panel)
         panel.curve_button.click()
         curve = panel._curve_dialog
         curve._show_frame(1)
@@ -96,3 +101,96 @@ class NewFrameTaskTests(unittest.TestCase):
             task.dirty = False
             task.close()
             window.dirty = False
+
+    def test_partial_native_log_populates_input_and_exports_original_property_request(self):
+        from PySide6.QtWidgets import QFileDialog
+        from orcaview.application.project import load_project, save_project
+        from orcaview.gui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(window.close)
+        path = REAL_OPT.parents[2] / "results-0.1.0a12/nmr/water-shield.out"
+        with TemporaryDirectory() as tmp:
+            log = Path(tmp, "prior.log")
+            log.write_bytes(path.read_bytes())
+            window.open_file_path(log)
+            window._read_future.result(timeout=10)
+            window._finish_read()
+            self.addCleanup(setattr, window, "dirty", False)
+            self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
+            self.assertEqual((window.method.currentData(), window.basis.currentData(),
+                              window.scf_convergence.currentData()), ("HF", "def2-SVP", "TightSCF"))
+            window.cores.setValue(3)
+            native = window.input_preview.toPlainText()
+            self.assertIn("NMR", native)
+            self.assertIn("%eprnmr", native)
+            self.assertIn("nprocs 3", native)
+            output = Path(tmp, "next.inp")
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")):
+                window.export_input()
+            self.assertEqual(output.read_text(), native)
+            with patch("orcaview.gui.main_window.edit_native_input") as edit:
+                window.log_native_button.click()
+                self.assertEqual(edit.call_args.args, (window, native))
+            project = Path(tmp, "continue.oview.json")
+            save_project(window.session, project)
+            log.unlink()
+            window.open_result_session(load_project(project), mark_dirty=False, project_path=project)
+            window.foundation_panel.continue_input_button.click()
+            self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
+            self.assertEqual(window.input_preview.toPlainText(), native)
+            window.job.setCurrentIndex(window.job.findData("OPT"))
+            self.assertIn("Opt", window.input_preview.toPlainText())
+            self.assertEqual(window.session.calculation.method, "HF")
+            self.assertEqual(window.session.calculation.cores, 3)
+
+    def test_compound_open_uses_the_chosen_jobs_own_structure_and_controls(self):
+        from PySide6.QtWidgets import QInputDialog
+        from orcaview.gui.main_window import MainWindow
+        from orcaview.application.project import load_project, save_project
+
+        window = MainWindow()
+        self.addCleanup(window.close)
+        self.addCleanup(setattr, window, "dirty", False)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp, "compound.out")
+            def section(job, route, distance, cores):
+                deck = [f"! {route}", f"%pal nprocs {cores} end", "%maxcore 768", "* xyz 0 1",
+                        "H 0 0 0", "H 0 0 1.0", "*", "****END OF INPUT****"]
+                echo = "\n".join(f"| {n}> {row}" for n, row in enumerate(deck, 1))
+                return (f"COMPOUND JOB {job}\nINPUT FILE\n{echo}\nCARTESIAN COORDINATES (ANGSTROEM)\n"
+                        f"---------------------\nH 0 0 0\nH 0 0 {distance}\n\nNumber of atoms .... 2\n"
+                        "FINAL SINGLE POINT ENERGY -1\n")
+            path.write_text(section(1, "HF STO-3G SP", .75, 2) + section(2, "PBE def2-TZVP Opt", .88, 5))
+            with patch.object(QInputDialog, "getItem", return_value=("Job 2", True)):
+                window.open_file_path(path)
+                window._read_future.result(timeout=10)
+                window._finish_read()
+            self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
+            self.assertEqual((window.method.currentData(), window.basis.currentData(), window.job.currentData(),
+                              window.cores.value(), window.maxcore.value()), ("PBE", "def2-TZVP", "OPT", 5, 768))
+            self.assertEqual(window.session.molecule.atoms[1].z, .88)
+            self.assertTrue(window.foundation_panel.showing_independent_log)
+            project = Path(tmp, "chosen.oview.json")
+            save_project(window.session, project)
+            path.unlink()
+            restored = load_project(project)
+            self.assertEqual(restored.calculation, window.session.calculation)
+            self.assertEqual(restored.molecule, window.session.molecule)
+
+    def test_independent_summary_can_continue_with_its_own_structure_and_settings(self):
+        from orcaview.gui.main_window import MainWindow
+        from orcaview.gui.result_import import read_summary_view
+
+        window = MainWindow()
+        self.addCleanup(window.close)
+        self.addCleanup(setattr, window, "dirty", False)
+        original = window.session
+        window._show_summary(REAL_OPT, read_summary_view(REAL_OPT, "OPT_FREQ"))
+        self.assertIs(window.session, original)
+        window.foundation_panel.continue_input_button.click()
+        window._read_future.result(timeout=10)
+        window._finish_read()
+        self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
+        self.assertEqual(window.job.currentData(), "OPT_FREQ")
+        self.assertAlmostEqual(window.session.molecule.atoms[0].z, -.009906)

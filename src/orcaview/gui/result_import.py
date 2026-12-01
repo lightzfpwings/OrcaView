@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import asdict, dataclass, replace
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -20,6 +21,7 @@ from orcaview.orca.irc_trajectories import attach_irc_trajectories
 from orcaview.orca.neb_trajectories import attach_neb_trajectories
 from orcaview.orca.optimization_trajectories import attach_optimization_trajectories
 from orcaview.orca.populations import population_columns
+from orcaview.orca.log_input import LogInputSettings
 from orcaview.orca.log_report import LogReport, parse_log_report
 from orcaview.orca.log_sections import job_sections
 from orcaview.orca.output import parse_output
@@ -56,7 +58,69 @@ def _read_log_report(path, lines, artifact, sections):
                    neb_paths=attach_neb_trajectories(path, report.neb_paths, lines))
 
 
-def read_native_session(path: Path, confirmation=None):
+@dataclass(frozen=True)
+class LogInputJob:
+    settings: LogInputSettings
+    molecule: Molecule
+    geometry_line: int
+
+    def session(self, report):
+        origin = Provenance("orca-log-job", parents=(report.source,), parameters=(
+            ("job", self.settings.job), ("input_line", str(self.settings.line)),
+            ("geometry_line", str(self.geometry_line))))
+        doc = MoleculeDocument.from_molecule(self.molecule, origin)
+        session = Session.from_document(doc, self.settings.calculation or CalculationSpec(), report.source.path_hint)
+        session.log_report = report
+        return session
+
+
+@dataclass(frozen=True)
+class LogJobChoices:
+    report: LogReport
+    jobs: tuple
+
+
+def active_log_job(session):
+    if session.log_report is None:
+        return ""
+    origin = session.document.records()[0][0].provenance
+    return dict(origin.parameters).get("job", "") if origin.kind == "orca-log-job" else ""
+
+
+def _last_optimization_geometry(report, start, end, settings):
+    if settings is None or settings.charge is None or settings.multiplicity is None:
+        return None
+    # A completed optimization step is usable even when the run stopped before the stationary point.
+    frames = (f for f in report.optimization_frames if f.geometry_line and start < f.geometry_line < f.energy_line <= end)
+    latest = max(frames, key=lambda f: f.energy_line, default=None)
+    if latest is not None:
+        return latest.atoms, settings.charge, settings.multiplicity, latest.geometry_line - start
+
+
+def _input_jobs(path, lines, sections, report):
+    jobs = []
+    for start, end in sections:
+        entries = [item for item in report.input_settings if start < item.line <= end]
+        if len(entries) != 1:
+            continue
+        settings, = entries
+        if report.settings_for_job(settings.job) is None:
+            continue
+        geometry = reported_geometry("\n".join(lines[start:end])) or _last_optimization_geometry(
+            report, start, end, settings)
+        if geometry is not None:
+            atoms, charge, mult, line = geometry
+            molecule = Molecule(path.stem, atoms, charge=charge, multiplicity=mult)
+            molecule.validate()
+            jobs.append(LogInputJob(settings, molecule, start + line))
+    return tuple(jobs)
+
+
+def read_log_for_input(path, confirmation=None, expected_digest=None):
+    return read_native_session(path, confirmation, for_input=True, expected_digest=expected_digest)
+
+
+def read_native_session(path: Path, confirmation=None, *, for_input=False, expected_digest=None):
     """Open the chosen file as a project if geometry is verified, otherwise as a log-only report."""
     path = path.resolve()
     if confirmation is None:
@@ -65,6 +129,8 @@ def read_native_session(path: Path, confirmation=None):
         raw = path.read_bytes()
     else:
         raw = confirmation.raw
+    if expected_digest is not None and sha256(raw).hexdigest() != expected_digest:
+        raise ValueError(tr("The log has changed. Open it again to use the new file."))
     periodic = re.search(rb"(?im)^\s*(?:periodic boundary conditions?|pbc)\s*[.:=]*\s*(?:true|on|yes|enabled|3d|2d|1d)\b", raw)
     if periodic and confirmation is None:
         return PeriodicFile(raw)
@@ -74,13 +140,21 @@ def read_native_session(path: Path, confirmation=None):
             raise ValueError(tr("No Cartesian coordinates could be identified in the log to display a finite structure."))
         atoms, charge, mult, _ = geometry
         mol = Molecule(path.stem, atoms, charge=charge, multiplicity=mult)
-        return OpenedStructure(StructureRecord(mol, removed_periodicity=True),
-                               ArtifactRef.from_bytes(raw, "orca-out", str(path)))
+        source = ArtifactRef.from_bytes(raw, "orca-out", str(path))
+        opened = OpenedStructure(StructureRecord(mol, removed_periodicity=True), source)
+        if for_input:
+            report = parse_log_report(raw.decode("utf-8-sig"), source)
+            settings = report.settings_for_job("")
+            session = opened.session(settings.calculation if settings and settings.calculation else CalculationSpec())
+            session.log_report = LogReport(source, (), (), report.status, input_settings=report.input_settings)
+            return session
+        return opened
     inspection = inspect_orca_bytes(path, raw)
     text = raw.decode("utf-8-sig")
     lines = text.splitlines()
     sections = job_sections(lines)
     report = _read_log_report(path, lines, inspection.artifact, sections)
+    settings = report.settings_for_job("")
     if inspection.importable:
         result = commit_orca_output(inspection)
         document, frame = result.document, result.frame
@@ -88,6 +162,13 @@ def read_native_session(path: Path, confirmation=None):
     else:
         single = len(sections) == 1 and all(issue.code != "multiple_jobs" for issue in inspection.issues)
         geometry = reported_geometry(text) if single else None
+        if for_input and geometry is None:
+            if single:
+                geometry = _last_optimization_geometry(report, 0, len(lines), settings)
+            elif len(sections) > 1:
+                jobs = _input_jobs(path, lines, sections, report)
+                if jobs:
+                    return LogJobChoices(report, jobs)
         if geometry is None:
             if report.properties or report.spectra or report.irc_paths or report.neb_paths or report.input_settings:
                 return report
@@ -99,7 +180,6 @@ def read_native_session(path: Path, confirmation=None):
         frame = document.add_frame(document.head.ref, f"orca-out:{report.source.sha256}:{line}",
                                    molecule, document.head.atom_ids, origin)
     _add_populations(lines, report.source, document, frame, line)
-    settings = report.settings_for_job("")
     spec = settings.calculation if settings is not None else None
     session = Session.from_document(document, spec or CalculationSpec(), str(path))
     session.log_report = report

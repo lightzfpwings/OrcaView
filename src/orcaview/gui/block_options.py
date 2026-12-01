@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QStylePainter, QToolButton, QVBoxLayout, QWidget,
 )
 
+from orcaview.gui.numeric_fields import limit_numeric_cursor
 from orcaview.i18n import tr
 from orcaview.core.block_options import BlockOverride, available_options, parse_option_value
 from orcaview.gui.inspector_form import InspectorForm, wrap_parameter_text
@@ -61,6 +62,8 @@ def _input_field(option, text, on_edit):
         control.currentIndexChanged.connect(lambda: on_edit(control.currentData()))
     else:
         control = QLineEdit(text)
+        if option.kind in ("int", "float"):
+            limit_numeric_cursor(control)
         control.setClearButtonEnabled(True)
         control.setPlaceholderText(tr("ORCA default"))
         control.textChanged.connect(on_edit)

@@ -1,6 +1,6 @@
-from orcaview.application.portable_replace import restore_examples_on_launch
+from orcaview.application.portable_replace import finish_portable_update_on_launch
 from orcaview.cli import main
 
-restore_examples_on_launch()
+finish_portable_update_on_launch()
 raise SystemExit(main())
 

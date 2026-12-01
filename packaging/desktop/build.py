@@ -129,6 +129,11 @@ def windows_package(bundle, archive, version):
     for path in [license_file, *examples]:
         with path.open("rb") as source:
             managed[path.relative_to(bundle).as_posix()] = file_digest(source, "sha256").hexdigest()
+    # Older updaters can overwrite freshly unpacked examples with local edits.
+    # The first launch can restore the release files even after the ZIP is gone.
+    with ZipFile(bundle / "python/orcaview-windows-stock.zip", "w") as stock:
+        for path in [license_file, *examples]:
+            write_zip_file(stock, path, bundle)
     with ZipFile(executable, "a") as payload:
         manifest = {"format": "orcaview-windows-portable-v1", "version": version, "files": managed}
         payload.writestr(ZipInfo("orcaview-windows.json"), json.dumps(manifest, ensure_ascii=False).encode("utf-8"))

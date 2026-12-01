@@ -8,11 +8,12 @@ from threading import Event
 from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QHBoxLayout, QHeaderView,
     QLabel, QPushButton, QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from orcaview.application.structure_import import read_linked_orbitals
+from orcaview.gui.numeric_fields import DecimalField
 from orcaview.gui.orbital_composition import CubeOrbitalAnalysis, OrbitalAnalysis, OrbitalDecomposition
 from orcaview.gui.orbital_viewport import OrbitalViewport, PHASE_COLORS
 from orcaview.i18n import diagnostic_text, tr
@@ -148,7 +149,7 @@ class OrbitalPanel(QWidget):
         right = QVBoxLayout(scene)
         right.setContentsMargins(4, 0, 0, 0)
         controls = QHBoxLayout()
-        self.level = QDoubleSpinBox()
+        self.level = DecimalField()
         self.level.setKeyboardTracking(False)
         self.level_label = _label(tr("Isovalue |ψ|"), self.level, controls)
         self.level_unit = QLabel("a<sub>0</sub><sup>−3/2</sup>")

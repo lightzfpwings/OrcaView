@@ -6,10 +6,11 @@ import json
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
-    QInputDialog, QLabel, QPushButton, QSpinBox, QVBoxLayout,
+    QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
+    QInputDialog, QLabel, QPushButton, QVBoxLayout,
 )
 
+from orcaview.gui.numeric_fields import DecimalField, IntegerField
 from orcaview.gui.population_map import PALETTES, PopulationStyle, population_name
 from orcaview.i18n import tr
 from orcaview.preferences import read_preferences, write_preferences
@@ -57,7 +58,7 @@ class PopulationDialog(QDialog):
         for control, value in ((self.labels, style.labels), (self.color_atoms, style.color_atoms), (self.legend, style.legend)):
             control.setChecked(value)
             form.addRow(control)
-        self.precision = QSpinBox()
+        self.precision = IntegerField()
         self.precision.setRange(0, 8)
         form.addRow(tr("Decimal places"), self.precision)
 
@@ -76,7 +77,7 @@ class PopulationDialog(QDialog):
         for key, name in (("data", "Data minimum and maximum"), ("symmetric", "Symmetric about zero"), ("manual", "Manual limits")):
             self.range_mode.addItem(tr(name), key)
         form.addRow(tr("Range"), self.range_mode)
-        self.lower, self.upper = QDoubleSpinBox(), QDoubleSpinBox()
+        self.lower, self.upper = DecimalField(), DecimalField()
         for label, control in (("Minimum", self.lower), ("Maximum", self.upper)):
             control.setDecimals(8)
             control.setRange(-1e15, 1e15)
@@ -84,7 +85,7 @@ class PopulationDialog(QDialog):
             control.setKeyboardTracking(False)
             form.addRow(tr(label), control)
         self.use_midpoint = QCheckBox(tr("Set midpoint"))
-        self.midpoint = QDoubleSpinBox()
+        self.midpoint = DecimalField()
         self.midpoint.setDecimals(8)
         self.midpoint.setRange(-1e15, 1e15)
         self.midpoint.setSingleStep(.1)

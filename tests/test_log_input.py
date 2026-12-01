@@ -1,14 +1,15 @@
 """Use the input actually echoed by ORCA to populate the calculation controls."""
 
 from pathlib import Path
+from dataclasses import replace
 from tempfile import TemporaryDirectory
 import unittest
 
 from orcaview.application.project import load_project, save_project
 from orcaview.core.block_options import BlockOverride
 from orcaview.core.models import CalculationSpec
-from orcaview.gui.result_import import read_native_session
-from orcaview.orca.log_input import log_input_settings
+from orcaview.gui.result_import import read_log_for_input, read_native_session
+from orcaview.orca.log_input import log_input_settings, native_continuation_input
 
 
 def _echo(*lines):
@@ -116,3 +117,60 @@ class LogInputSettingsTests(unittest.TestCase):
                          ("HF", "def2-SVP", 1))
         self.assertIn("end\n  \n", setting.input_text)
         self.assertIn("does not specify MaxCore", setting.error)
+
+    def test_property_controls_do_not_discard_independent_calculation_parameters(self):
+        fixtures = Path(__file__).resolve().parents[1] / "artifacts/public/validation/results-0.1.0a12"
+        for path, method, job in (("nmr/water-shield.out", "HF", "SP"), ("raman/water.out", "HF", "FREQ"),
+                                  ("tdcd/peroxide.out", "TDA-DFT", "SP")):
+            with self.subTest(path=path):
+                session = read_log_for_input(fixtures / path)
+                spec = session.calculation
+                self.assertEqual((spec.method, spec.basis, spec.job_type, spec.scf_convergence),
+                                 (method, "def2-SVP", job, "TightSCF"))
+                self.assertTrue(session.log_report.input_settings[0].needs_native_input)
+                if method == "TDA-DFT":
+                    self.assertEqual((spec.nroots, spec.reference_functional), (4, "B3LYP"))
+                if job == "FREQ":
+                    self.assertTrue(spec.numerical_frequency)
+
+    def test_native_continuation_changes_only_requested_resources_and_geometry(self):
+        from orcaview.io.xyz import parse_xyz
+        lines = ("! HF def2-SVP Hirshfeld PAL4 Bohrs", "%maxcore 789 # original", *_COORDINATES)
+        setting, = log_input_settings(_echo(*lines))
+        molecule = parse_xyz("3\nwater\nO 0 0 0\nH 0 0 0.529177210903\nH 0 1 0\n")
+        spec = replace(setting.calculation, cores=7, maxcore_mb=1092)
+        native = native_continuation_input(setting, molecule, calculation=spec)
+        self.assertIn("Hirshfeld", native)
+        self.assertNotIn("PAL4", native)
+        self.assertIn("%pal nprocs 7 end", native)
+        self.assertIn("%maxcore 1092 # original", native)
+        self.assertRegex(native, r"H\s+0\.00000000\s+0\.00000000\s+1\.00000000")
+        self.assertIsNone(native_continuation_input(replace(setting, input_text=setting.input_text.replace(
+            "H 0 0 1", "H(1) 0 0 1")), molecule))
+
+    def test_native_route_and_nested_constraint_leave_other_form_controls_editable(self):
+        text = _echo("! HF STO-3G Opt CHELPG MiniPrint", "%pal nprocs 3 end", "%maxcore 777",
+                     "%geom", "  Constraints", "    { B 0 1 C }", "  end", "end",
+                     "%scf MaxIter 234 end", *_COORDINATES)
+        setting, = log_input_settings(text)
+        spec = setting.calculation
+        self.assertTrue(setting.needs_native_input)
+        self.assertEqual((spec.method, spec.basis, spec.job_type, spec.cores, spec.maxcore_mb),
+                         ("HF", "STO-3G", "OPT", 3, 777))
+        self.assertIn(BlockOverride("scf", "MaxIter", 234), spec.block_options)
+        self.assertIn(BlockOverride("output", "PrintLevel", "Mini"), spec.block_options)
+        self.assertIn("{ B 0 1 C }", setting.input_text)
+        conflict, = log_input_settings(_echo("! B3LYP HF def2-SVP SP", *_COORDINATES))
+        self.assertIsNone(conflict.calculation)
+
+    def test_interrupted_optimization_can_continue_from_its_last_completed_step(self):
+        root = Path(__file__).resolve().parents[1]
+        full = (root / "artifacts/public/validation/ORCA-6.1.1-macOS-arm64/optfreq/job.out").read_text()
+        partial = full[:full.index("FINAL ENERGY EVALUATION AT THE STATIONARY POINT")]
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp, "interrupted.log")
+            source.write_text(partial)
+            session = read_log_for_input(source)
+            last = max(session.log_report.optimization_frames, key=lambda f: f.energy_line)
+            self.assertEqual(session.molecule.atoms, last.atoms)
+            self.assertEqual(session.calculation.job_type, "OPT_FREQ")

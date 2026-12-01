@@ -4,9 +4,10 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton, QSlider, QSpinBox, QVBoxLayout, QWidget,
+    QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget,
 )
 
+from orcaview.gui.numeric_fields import IntegerField
 from orcaview.gui.viewport import MoleculeViewport
 from orcaview.core.provenance import ArtifactRef, Provenance
 from orcaview.i18n import tr
@@ -112,7 +113,7 @@ class TrajectoryDialog(QDialog):
         self.slider.setAccessibleName(tr("Trajectory frame"))
         self.slider.sliderPressed.connect(lambda: self.play.setChecked(False))
         navigation.addWidget(self.slider, 1)
-        self.frame_number = QSpinBox()
+        self.frame_number = IntegerField()
         self.frame_number.setRange(1, len(frames))
         self.frame_number.setSuffix(f" / {len(frames)}")
         self.frame_number.setKeyboardTracking(False)

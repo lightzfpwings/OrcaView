@@ -5,7 +5,9 @@ import re
 from typing import Optional
 
 from ..core.models import CalculationSpec, Molecule
+from ..core.units import BOHR_IN_ANGSTROM
 from ._native_output import _coordinate_headings, _electronic_state, _input_echo, cartesian_atoms
+from ._preview_deck import _tokens, block_fields
 from .input import inline_coordinate
 from .log_sections import SUBJOB, job_sections
 from .preview import parse_preview
@@ -21,9 +23,11 @@ _MPI_CORES = re.compile(r"\**\s*Program running with ([0-9]{1,9}) parallel MPI[-
 _MAXCORE = re.compile(r"NOTE:\s*MaxCore\s*=\s*([0-9]{1,9})\s*MB was set to\s+.+", re.I)
 _NEB = re.compile(r"(?:(?:fast|loose|tight|zoom)-)?neb(?:-(?:ts|ci|idpp))?", re.I)
 _DIRECTIVES = frozenset(("moread", "nomoread", "calcguessenergy", "noiter", "scnl", "usesym", "nosym",
-                         "normalprint", "largeprint", "miniprint"))
+                         "nmr", "hirshfeld", "printbasis"))
 _FILENAME_BLOCK = re.compile(r'%(?:base|moinp)\s+(?:"[^"]+"|\S+)', re.I)
 _BASIS = re.compile(r"Your calculation utilizes the basis:\s*(\S+)", re.I)
+_TDA = re.compile(r"Tamm-Dancoff approximation\s*\.{3}\s*(operative|inoperative)", re.I)
+_NATIVE_ONLY = "Settings kept in the native input only: "
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,10 @@ class LogInputSettings:
     charge: Optional[int]
     multiplicity: Optional[int]
     error: str = ""
+
+    @property
+    def needs_native_input(self):
+        return self.calculation is None or any(line.startswith(_NATIVE_ONLY) for line in self.error.splitlines())
 
     def __post_init__(self):
         if not isinstance(self.job, str) or type(self.line) is not int or self.line < 1:
@@ -127,10 +135,87 @@ def _words(lines):
             for word in line.lstrip()[1:].partition("#")[0].split()}
 
 
-def _supported_projection(lines, *, omit_file_controls):
+def native_continuation_input(settings, molecule, *, calculation=None):
+    """Keep the job's native directives and replace its simple XYZ input with the current geometry."""
+    lines = settings.input_text.splitlines()
+    if calculation is not None:
+        base = settings.calculation or CalculationSpec()
+        if replace(base, cores=calculation.cores, maxcore_mb=calculation.maxcore_mb) != calculation:
+            return None
+        if calculation.cores != base.cores or calculation.maxcore_mb != base.maxcore_mb:
+            lines = _updated_resources(lines, base, calculation)
+            if lines is None:
+                return None
+    contents = [line.partition("#")[0].strip() for line in lines]
+    if any(re.match(r"(?:%coords\b|%compound\b|\$new_job\b)", line, re.I) for line in contents):
+        return None
+    starts = [i for i, line in enumerate(contents) if line.startswith("*") and line != "*"]
+    if not starts:
+        start = end = len(lines)  # A printed compound subjob can inherit its coordinates.
+    elif len(starts) == 1:
+        start, = starts
+        if _FILE_GEOMETRY.fullmatch(contents[start]):
+            end = start + 1
+        elif _INLINE_GEOMETRY.fullmatch(contents[start]):
+            end = next((i + 1 for i in range(start + 1, len(lines)) if contents[i].lower() in ("*", "end")), None)
+            if end is None:
+                return None
+            rows = [line.split() for line in contents[start + 1:end - 1] if line]
+            if (any(len(row) != 4 for row in rows) or
+                    [row[0].casefold() for row in rows] != [atom.element.casefold() for atom in molecule.atoms]):
+                return None
+        else:
+            return None
+    else:
+        return None
+    unit = BOHR_IN_ANGSTROM if "bohrs" in _words(lines) else 1.
+    xyz = [f"* xyz {molecule.charge} {molecule.multiplicity}"]
+    xyz.extend(f"  {a.element:<2} " + " ".join(inline_coordinate(value / unit) for value in (a.x, a.y, a.z))
+               for a in molecule.atoms)
+    return "\n".join([*lines[:start], *xyz, "*", *lines[end:]]) + "\n"
+
+
+def _updated_resources(lines, base, calculation):
+    """Edit only the resource directives the form changed, retaining all other native controls."""
+    result = []
+    in_pal = False
+    wrote_cores = wrote_memory = False
+    for line in lines:
+        code, marker, comment = line.partition("#")
+        if calculation.cores != base.cores:
+            if code.lstrip().startswith("!"):
+                code = re.sub(r"(?<=[!\s])pal\d+\b", "", code, flags=re.I)
+            if re.match(r"\s*%pal\b", code, re.I):
+                in_pal = True
+            if in_pal:
+                code, count = re.subn(r"(\bnprocs\s*(?:=\s*)?)\d+\b",
+                                      lambda m: m[1] + str(calculation.cores), code, flags=re.I)
+                wrote_cores |= bool(count)
+                if re.search(r"\bend\s*$", code, re.I):
+                    if not wrote_cores:
+                        return None
+                    in_pal = False
+        if calculation.maxcore_mb != base.maxcore_mb and re.match(r"\s*%maxcore\b", code, re.I):
+            if not re.fullmatch(r"\s*%maxcore\s+\d+\s*", code, re.I):
+                return None
+            code = re.sub(r"\d+", str(calculation.maxcore_mb), code)
+            wrote_memory = True
+        result.append(code + marker + comment)
+    if in_pal:
+        return None
+    if calculation.cores != base.cores and not wrote_cores:
+        result.insert(0, f"%pal nprocs {calculation.cores} end")
+    if calculation.maxcore_mb != base.maxcore_mb and not wrote_memory:
+        result.insert(0, f"%maxcore {calculation.maxcore_mb}")
+    return result
+
+
+def _supported_projection(lines, *, omit_file_controls, omit_output=False):
     words = _words(lines)
     workflow = {word for word in words if _NEB.fullmatch(word)}
-    blocks = {"output"} if omit_file_controls else set()
+    blocks = {"eprnmr"} if omit_file_controls else set()
+    if omit_output:
+        blocks.add("output")
     if workflow:
         blocks.add("neb")
         frequencies = words & {"freq", "numfreq", "anfreq"}
@@ -168,6 +253,32 @@ def _supported_projection(lines, *, omit_file_controls):
     return (lines, ()) if skipped is not None else (projected, tuple(dict.fromkeys(warnings)))
 
 
+def _without_opaque_blocks(lines):
+    """Keep independently readable controls if another native block uses a non-scalar grammar."""
+    kept, omitted = [], []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        header = re.match(r"\s*%([a-z]+)\b", line, re.I)
+        if not header or header[1].lower() in {"pal", "maxcore", "coords", "compound"}:
+            kept.append(line)
+            continue
+        start = i - 1
+        while i < len(lines) and not lines[i].lstrip().startswith(("%", "!", "*", "$")):
+            i += 1
+        block = lines[start:i]
+        rows = [row.partition("#")[0].strip() for row in block if row.partition("#")[0].strip()]
+        if rows and re.search(r"\bend\s*$", rows[-1], re.I):
+            try:
+                block_fields([_tokens(row, []) for row in rows])
+            except ValueError:
+                omitted.append("%" + header[1].lower())
+                continue
+        kept.extend(block)
+    return kept, tuple(omitted)
+
+
 def _parse_controls(lines, output, job, base):
     empty = Molecule("ORCA input", ())
     words = _words(lines)
@@ -179,22 +290,34 @@ def _parse_controls(lines, output, job, base):
         _, _, spec, _ = parse_preview("\n".join(lines), empty, base)
     except (ValueError, OverflowError) as exc:
         alternatives = []
-        for cleanup in (False, True):
-            projected, omitted = _supported_projection(lines, omit_file_controls=cleanup)
-            if omitted:
+        for cleanup, omit_output in ((False, False), (True, False), (True, True)):
+            projected, omitted = _supported_projection(lines, omit_file_controls=cleanup, omit_output=omit_output)
+            if omitted and (projected, omitted) not in alternatives:
                 alternatives.append((projected, omitted))
+        alternatives.append((lines, ()))
+        for deck, removed in tuple(alternatives):
+            projected, opaque = _without_opaque_blocks(deck)
+            if opaque:
+                alternatives.append((projected, (*removed, *opaque)))
         bases = _values(output, _BASIS)
         if len(bases) == 1:
             basis, = bases
             if basis.casefold() not in words:
-                alternatives.extend(([*deck, "! " + basis], removed) for deck, removed in ((lines, ()), *alternatives))
+                alternatives += [([*deck, "! " + basis], removed) for deck, removed in alternatives]
+        if any(re.match(r"\s*%tddft\b", line, re.I) for line in lines) and not any(
+                re.search(r"\btda\b", line.partition("#")[0], re.I) for line in lines):
+            tda = _values(output, _TDA)
+            if len(tda) == 1:
+                value = "true" if next(iter(tda)).casefold() == "operative" else "false"
+                alternatives = [([*deck, f"%tddft TDA {value} end"], removed) for deck, removed in alternatives]
         for deck, removed in alternatives:
+            unmapped = []
             try:
-                _, _, spec, _ = parse_preview("\n".join(deck), empty, base)
+                _, _, spec, _ = parse_preview("\n".join(deck), empty, base, unmapped_settings=unmapped)
             except (ValueError, OverflowError):
                 continue
-            if removed:
-                warnings.append("Settings kept in the native input only: " + ", ".join(removed))
+            if removed or unmapped:
+                warnings.append(_NATIVE_ONLY + ", ".join((*removed, *unmapped)))
             break
         else:
             return None, str(exc)

@@ -1,11 +1,12 @@
 """Measure selected atom pairs and adjust the length of acyclic bonds."""
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from orcaview.core.geometry import display_bonds
 from orcaview.editing import CoordinateDefinition, SetBondLength, measure
 from orcaview.editing.coordinates import bond_moving_atoms
+from orcaview.gui.numeric_fields import DecimalField
 from orcaview.i18n import diagnostic_text, tr
 
 
@@ -32,7 +33,7 @@ class BondLengthEditor(QWidget):
         self.controls = QWidget()
         row = QHBoxLayout(self.controls)
         row.setContentsMargins(0, 0, 0, 0)
-        self.target = QDoubleSpinBox()
+        self.target = DecimalField()
         self.target.setObjectName("designTargetLength")
         self.target.setDecimals(6)
         self.target.setRange(0.000001, 1e12)

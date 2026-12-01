@@ -21,7 +21,7 @@ from uuid import uuid4
 
 from . import portable_replace
 from .portable_replace import current_portable_installation
-from .updates import RELEASES_URL, UpdateAsset, open_update_url
+from .updates import RELEASES_URL, UpdateAsset, _version_key, open_update_url
 
 
 class UpdateDownloadError(RuntimeError):
@@ -274,7 +274,8 @@ class PreparedPortableUpdate:
         # If activation had a filesystem failure during rollback its only
         # complete copy of the original files may still be inside this workdir.
         if (portable_replace.valid_workdir(self.staged.parent, self.target)
-                and not (self.staged.parent / "previous").exists() and not (self.staged.parent / "ready").exists()):
+                and not any((self.staged.parent / name).exists() for name in
+                            ("previous", "ready", portable_replace._CLEANUP_RECEIPT))):
             shutil.rmtree(self.staged.parent, ignore_errors=True)
 
 
@@ -365,8 +366,8 @@ def schedule_portable_update(prepared, *, relaunch=True):
 
 
 def install_portable(asset: UpdateAsset, archive: Path, directory: Path, *, cancelled=None) -> Path:
-    """Install into a new versioned folder, or update an explicitly selected installation in place."""
-    _check_asset(asset)
+    """Replace an existing installation in place, including a single Windows bundle in its parent."""
+    version = _check_asset(asset)
     _check_cancelled(cancelled)
     root, launcher, _ = _bundle(asset)
     directory = Path(directory)
@@ -374,6 +375,22 @@ def install_portable(asset: UpdateAsset, archive: Path, directory: Path, *, canc
     target = directory / root
     if portable_replace.installation(directory, windows):
         target = directory
+    elif root.endswith("-Windows-x64-portable") and directory.is_dir() and not os.path.lexists(target):
+        matches = []
+        requested = _version_key(version)
+        for child in directory.glob("OrcaView-*-Windows-x64-portable"):
+            named_version = child.name[len("OrcaView-"):-len("-Windows-x64-portable")]
+            named = _version_key(named_version)
+            if named is None or requested is None:
+                continue
+            manifest = portable_replace.windows_manifest(child)
+            installed = _version_key(manifest["version"]) if manifest else None
+            if installed and named <= installed <= requested:
+                matches.append(child)
+        if len(matches) > 1:
+            raise UpdateDownloadError("Multiple OrcaView installations found. Choose the installation folder to update.")
+        if matches:
+            target = matches[0]
     if portable_replace.installation(target, windows):
         if current_portable_installation() == target.resolve():
             raise UpdateDownloadError("Use Download and replace for the running installation, then save your project and quit.")

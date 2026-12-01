@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import shutil
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
@@ -200,10 +201,15 @@ class PortableReplacementTests(unittest.TestCase):
                  "Examples/imports/ethanol.mol": version.encode()}
         hashes = {p: hashlib.sha256(v).hexdigest() for p, v in files.items()}
         info = {"format": "orcaview-windows-portable-v1", "version": version, "files": hashes}
+        stock = BytesIO()
+        with zipfile.ZipFile(stock, "w") as bundle:
+            for name, data in files.items():
+                bundle.writestr(name, data)
         exe = BytesIO()
         exe.write(b"MZ-test-launcher")
         with zipfile.ZipFile(exe, "a") as payload:
             payload.writestr("orcaview-windows.json", json.dumps(info))
+            payload.writestr("python/orcaview-windows-stock.zip", stock.getvalue())
         files["OrcaView.exe"] = exe.getvalue()
         if change:
             change(files)
@@ -255,6 +261,131 @@ class PortableReplacementTests(unittest.TestCase):
             (self.target / "ThirdParty/SOURCES.txt").write_text("legacy")
             (self.target / "OrcaView-cli.exe").write_text("legacy")
             (self.target / "LICENSE.txt").write_text("legacy")
+
+    def frozen_backup(self):
+        from orcaview.application import portable_replace as updater
+        for root, version in ((self.backup, "0.1.0a90"), (self.target, "0.1.0a92")):
+            with zipfile.ZipFile(self.flat_bundle(version)[1]) as bundle:
+                bundle.extractall(root)
+        (self.backup / updater._BACKUP_MARK).write_text(json.dumps(str(self.target)))
+        (self.backup / updater._BACKUP_EXE_DIGEST).write_text(updater._digest(self.backup / "OrcaView.exe"))
+        (self.backup / updater._MIGRATED_EXAMPLES).write_bytes(b"1")
+        lock = self.target.with_name("." + self.target.name + ".update-lock")
+        lock.write_bytes(b"0")
+        return lock
+
+    def first_windows_launch(self):
+        from orcaview.application import portable_replace as updater
+        with patch("sys.platform", "win32"), patch.dict(os.environ, {"ORCAVIEW_PORTABLE_EXE": str(self.target / "OrcaView.exe")}):
+            updater.finish_portable_update_on_launch()
+
+    def test_frozen_windows_backup_retires_on_first_launch_and_recovers_only_personal_files(self):
+        lock = self.frozen_backup()
+        for root in (self.target, self.backup):
+            (root / "Examples/water.xyz").write_text("edited sample")
+        (self.backup / "Examples/custom.inp").write_text("personal calculation")
+        (self.target / "LICENSE").unlink()
+        (self.target / "backup").mkdir()
+        neighbor = self.work / "outside.xyz"
+        neighbor.write_text("neighbor")
+        self.first_windows_launch()
+        self.first_windows_launch()
+        self.assertFalse(lock.exists())
+        self.assertFalse(self.backup.exists())
+        self.assertEqual({p.name for p in self.target.iterdir()}, {"Examples", "LICENSE", "OrcaView.exe"})
+        self.assertEqual((self.target / "LICENSE").read_text(), "license")
+        self.assertEqual((self.target / "Examples/water.xyz").read_text(), "0.1.0a92")
+        recovered, = self.work.glob("*.recovered-files-*")
+        self.assertEqual({p.read_text() for p in recovered.rglob("*") if p.is_file()}, {"edited sample", "personal calculation"})
+        self.assertEqual(len([p for p in recovered.rglob("*") if p.is_file()]), 2)
+        self.assertEqual(neighbor.read_text(), "neighbor")
+        self.assertFalse(list(self.work.glob(".orcaview-install-*")))
+
+    def test_offline_install_retires_stock_legacy_backup_without_creating_recovery_folder(self):
+        lock = self.frozen_backup()
+        install_portable(*self.flat_bundle("0.1.0a93"), self.target)
+        self.assertFalse(self.backup.exists())
+        self.assertFalse(lock.exists())
+        self.assertFalse(list(self.work.glob("*.recovered-files-*")))
+
+    def test_legacy_windows_cleanup_preserves_links_without_changing_external_files(self):
+        self.frozen_backup()
+        outside = self.work / "user-projects"
+        outside.mkdir()
+        sentinel = outside / "water.xyz"
+        sentinel.write_text("external calculation")
+        shutil.rmtree(self.target / "Examples")
+        try:
+            (self.target / "Examples").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("Directory symlinks unavailable")
+        self.first_windows_launch()
+        self.assertFalse(self.backup.exists())
+        self.assertFalse((self.target / "Examples").is_symlink())
+        self.assertEqual((self.target / "Examples/water.xyz").read_text(), "0.1.0a92")
+        self.assertEqual(sentinel.read_text(), "external calculation")
+        recovered, = self.work.glob("*.recovered-files-*")
+        self.assertTrue((recovered / "installed/Examples").is_symlink())
+
+    def test_first_launch_leaves_foreign_markers_and_modified_backup_launchers_untouched(self):
+        from orcaview.application import portable_replace as updater
+        lock = self.frozen_backup()
+        sentinel = self.target / "personal.xyz"
+        sentinel.write_text("keep")
+        mark = self.backup / updater._BACKUP_MARK
+        for owner in (str(self.work / "other"), str(self.target)):
+            mark.write_text(json.dumps(owner))
+            if owner == str(self.target):
+                (self.backup / updater._BACKUP_EXE_DIGEST).write_text("0" * 64)
+            self.first_windows_launch()
+            self.assertTrue((self.backup / "OrcaView.exe").exists())
+            self.assertTrue(lock.exists())
+            self.assertTrue(sentinel.exists())
+
+    def test_first_launch_resumes_only_committed_windows_cleanup(self):
+        from orcaview.application import portable_replace as updater
+        from orcaview.application.update_download import prepare_portable_update
+        self.seed()
+        pending = prepare_portable_update(*self.flat_bundle("0.1.0a92"), self.target)
+        work = pending.staged.parent
+        with patch.object(updater, "_remove_update_workspace", side_effect=PermissionError("locked DLL")), \
+                self.assertRaisesRegex(OSError, "new version is installed"):
+            updater.activate(pending.staged, self.target, True, pending.expected)
+        rollback = self.work / ".orcaview-install-rollback"
+        shutil.copytree(work / "previous", rollback / "previous")
+        self.first_windows_launch()
+        self.assertFalse(work.exists())
+        self.assertTrue((rollback / "previous/OrcaView.exe").is_file())
+
+    def test_first_launch_recognizes_a91_post_commit_error_but_preserves_failed_rollback(self):
+        from orcaview.application import portable_replace as updater
+        self.frozen_backup()
+        work = self.work / ".orcaview-install-a91"
+        shutil.copytree(self.backup, work / "previous")
+        plan = {"target": str(self.target), "windows": True, "package": "OrcaView-0.1.0a92-Windows-x64-portable",
+                "helper_token": "a" * 32, "expected": updater.fingerprint(work / "previous", True)}
+        (work / "update.json").write_text(json.dumps(plan))
+        (work / "ready").touch()
+        error = work / "update-error.txt"
+        error.write_text("Could not restore the installation.")
+        self.first_windows_launch()
+        self.assertTrue((work / "previous/OrcaView.exe").exists())
+        (work / "previous/OrcaView.exe").unlink()  # a91 deleted the EXE before encountering a locked file.
+        error.write_text(f"OrcaView update needs attention.\nThe new version is installed, but its temporary files "
+                         f"could not be removed: {work}\nInstallation: {self.target}\nUpdate log: {work}", encoding="utf-8")
+        self.first_windows_launch()
+        self.assertFalse(work.exists())
+
+    def test_parent_selection_updates_one_windows_install_and_preserves_ambiguous_siblings(self):
+        parent = self.work / "installations"
+        old = install_portable(*self.flat_bundle("0.1.0a90"), parent)
+        self.assertEqual(install_portable(*self.flat_bundle("0.1.0a91"), parent), old)
+        self.assertEqual(list(parent.iterdir()), [old.parent])
+        second = parent / "OrcaView-0.1.0a91-Windows-x64-portable"
+        shutil.copytree(old.parent, second)
+        with self.assertRaisesRegex(UpdateDownloadError, "Multiple OrcaView installations"):
+            install_portable(*self.flat_bundle("0.1.0a92"), parent)
+        self.assertEqual(set(parent.iterdir()), {old.parent, second})
 
     def test_legacy_upgrade_reuses_named_directory_and_removes_retired_components(self):
         self.seed(legacy=True)

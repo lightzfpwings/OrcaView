@@ -6,9 +6,10 @@ from PySide6.QtCore import QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QMessageBox, QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
 
+from orcaview.gui.numeric_fields import IntegerField
 from orcaview.gui.file_dialogs import suggested_file
 from orcaview.gui.structure_export import (
     MAX_CANVAS_DIMENSION, MAX_EXPORT_SCALE, capture_structure, paint_structure_canvas, save_structure_image,
@@ -110,7 +111,7 @@ class ImageExportDialog(QDialog):
         self.size_fields = QWidget()
         row = QHBoxLayout(self.size_fields)
         row.setContentsMargins(0, 0, 0, 0)
-        self.width_box, self.height_box = QSpinBox(), QSpinBox()
+        self.width_box, self.height_box = IntegerField(), IntegerField()
         for box, label, suffix in ((self.width_box, tr("Width"), "Width"),
                                    (self.height_box, tr("Height"), "Height")):
             box.setObjectName(prefix + suffix)

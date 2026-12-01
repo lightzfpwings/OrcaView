@@ -4,11 +4,12 @@ import math
 
 from PySide6.QtCore import QElapsedTimer, QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView,
     QLabel, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from orcaview.core.models import Molecule
+from orcaview.gui.numeric_fields import DecimalField
 from orcaview.gui.normal_mode_export import export_animation_button
 from orcaview.gui.result_display import report_text
 from orcaview.gui.view_controls import DEFAULT_ROTATION_STEP, ViewControls
@@ -80,13 +81,13 @@ class NormalModeDialog(QDialog):
         self.equilibrium.clicked.connect(self._reset_motion)
         controls.addWidget(self.equilibrium)
         controls.addStretch()
-        self.amplitude = QDoubleSpinBox()
+        self.amplitude = DecimalField()
         self.amplitude.setRange(*AMPLITUDE_RANGE)
         self.amplitude.setSingleStep(.05)
         self.amplitude.setValue(DEFAULT_AMPLITUDE)
         self.amplitude.setSuffix(" Å")
         self.amplitude.setToolTip(tr("Peak displacement of the most mobile atom."))
-        self.speed = QDoubleSpinBox()
+        self.speed = DecimalField()
         self.speed.setRange(*SPEED_RANGE)
         self.speed.setDecimals(1)
         self.speed.setSingleStep(.1)

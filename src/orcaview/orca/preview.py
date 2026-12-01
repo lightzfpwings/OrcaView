@@ -20,6 +20,7 @@ _JOBS = {"sp": "SP", "opt": "OPT", "freq": "FREQ", "anfreq": "FREQ", "numfreq": 
          "optts": "OPT_TS", "irc": "IRC"}
 _FREQ_KEYWORDS = {"freq", "anfreq", "numfreq"}
 _SLOTS = {"aux_j": "auxj", "aux_jk": "auxjk", "aux_c": "auxc", "cabs": "cabs"}
+_METHOD_NAMES = frozenset(name.casefold() for name in METHODS)
 
 
 def _take(words, choices, default=None):
@@ -119,7 +120,7 @@ def _solvent(spec, words, fields):
     return replace(spec, solvation_model=settings[0][0], solvent=settings[0][1]) if settings else spec
 
 
-def _options(spec, base, words, fields):
+def _options(spec, base, words, fields, unmapped):
     bases = basis_options(spec.method)
     basis = _take(words, bases)
     if bases and basis is None:
@@ -165,10 +166,14 @@ def _options(spec, base, words, fields):
             fit = _take(words, (c for c in choices if c != "AutoAux" and not (slot == "aux_j" and "/JK" in c)))
         fits[slot] = fit
     if fields:
-        block, key = next(iter(fields))
-        raise ValueError(f"Unsupported preview setting: %{block} {key}")
+        if unmapped is None:
+            block, key = next(iter(fields))
+            raise ValueError(f"Unsupported preview setting: %{block} {key}")
+        unmapped.extend(f"%{block} {key}" for block, key in fields)
     if words:
-        raise ValueError("Unsupported or conflicting ! keywords: " + " ".join(sorted(words)))
+        if unmapped is None or _METHOD_NAMES.intersection(words) or any(re.fullmatch(r"pal\d+", w) for w in words):
+            raise ValueError("Unsupported or conflicting ! keywords: " + " ".join(sorted(words)))
+        unmapped.extend(sorted(words))
     spec = replace(spec, **fits)
     # Keep implicit selections implicit when the exact same input lines result.
     for attr in ("relativity", *fits):
@@ -181,8 +186,8 @@ def _options(spec, base, words, fields):
     return spec
 
 
-def parse_preview(text, molecule, base):
-    """Validate the whole draft before returning geometry, its old-row mapping, settings and canonical text."""
+def parse_preview(text, molecule, base, *, unmapped_settings=None):
+    """Validate an editable deck. Log import can collect native-only settings alongside the matched form."""
     deck = read_deck(text)
     molecule, mapping = edited_geometry(molecule, deck)
     molecule.validate()
@@ -216,12 +221,15 @@ def parse_preview(text, molecule, base):
     candidates = _method_candidates(words, fields, base, job, molecule.multiplicity)
     frequency = _FREQ_KEYWORDS.intersection(deck.words)
     error = None
-    first_match = None
+    best_match = None
+    best_rank = None
     for _, _, spec, route, template in candidates:
+        unmapped = []
         try:
             numerical = "numfreq" in frequency and not METHODS[spec.method].uses_numerical_frequencies
             spec = _options(replace(spec, numerical_frequency=numerical, **common), base, words - route,
-                            {k: v for k, v in fields.items() if k not in template})
+                            {k: v for k, v in fields.items() if k not in template},
+                            unmapped if unmapped_settings is not None else None)
             normalized = render_input(molecule, spec)
             rendered_words = next(line.casefold().split() for line in normalized.splitlines() if line.startswith("!"))
             if frequency:
@@ -233,10 +241,15 @@ def parse_preview(text, molecule, base):
                 error = exc
             continue
         result = molecule, mapping, spec, normalized
-        if tuple(word for word in rendered_words[1:] if word not in CONTROL_WORDS) == deck.words:
+        same_route = tuple(word for word in rendered_words[1:] if word not in CONTROL_WORDS) == deck.words
+        if same_route and not unmapped:
             return result
-        if first_match is None:
-            first_match = result
-    if first_match is not None:
-        return first_match
+        rank = (len(unmapped), not same_route)
+        if best_rank is None or rank < best_rank:
+            best_rank, best_match = rank, (result, unmapped)
+    if best_match is not None:
+        result, unmapped = best_match
+        if unmapped_settings is not None:
+            unmapped_settings.extend(unmapped)
+        return result
     raise error or ValueError("No supported calculation method matches the ! line and input blocks")

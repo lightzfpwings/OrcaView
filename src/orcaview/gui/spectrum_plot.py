@@ -7,11 +7,12 @@ import math
 from PySide6.QtCore import QIODevice, QObject, QPointF, QRectF, QRunnable, QSaveFile, Qt, QThreadPool, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
+    QCheckBox, QColorDialog, QComboBox, QDialog, QFileDialog,
     QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLineEdit, QMenu, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from orcaview.gui.numeric_fields import DecimalField, limit_numeric_cursor
 from orcaview.gui.file_dialogs import suggested_file
 from orcaview.gui.result_display import report_text
 from orcaview.gui.spectrum_image_dialog import SpectrumImageDialog
@@ -284,7 +285,7 @@ class SpectrumFigure(QWidget):
             x += width + 36
 
 
-class _PlotSpinBox(QDoubleSpinBox):
+class _PlotSpinBox(DecimalField):
     def textFromValue(self, value):
         text = super().textFromValue(value)
         decimal = self.locale().decimalPoint()
@@ -348,6 +349,7 @@ class SpectrumPlotDialog(QDialog):
             self.element.setCurrentText(profile.source.element)
             form.addRow(tr("Element"), self.element)
             self.reference = QLineEdit()
+            limit_numeric_cursor(self.reference)
             self.reference.setPlaceholderText(tr("Blank for shielding"))
             self.reference.setToolTip(tr("Chemical shift δ = reference shielding − sample shielding."))
             form.addRow(tr("Reference σ (ppm)"), self.reference)

@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QPushButton, QWidget
+    from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QPushButton, QStyle, QStyleOptionSpinBox, QWidget
     from orcaview.gui.main_window import MainWindow
 except ModuleNotFoundError as exc:
     if not (exc.name and exc.name.startswith("PySide6")):
@@ -71,6 +71,46 @@ class ViewControlTests(unittest.TestCase):
                                         for x in range(image.width())}), 1)
                 self.assertNotIn(image, rendered)
                 rendered.append(image)
+
+    def test_numeric_cursor_only_covers_digits_and_blank_clicks_still_edit(self):
+        angle = self.window.findChild(QDoubleSpinBox, "rotationAngle")
+        def hover(widget, point):
+            QTest.mouseMove(self.window.windowHandle(), widget.mapTo(self.window, point))
+
+        for field in (angle, self.window.cores):
+            with self.subTest(field=field.objectName()):
+                field.setFixedWidth(160)
+                if field is self.window.cores:
+                    self.window.inspector_dock.widget().ensureWidgetVisible(field)
+                field.setFocus()
+                self.app.processEvents()
+                editor = field.lineEdit()
+                editor.setCursorPosition(0)
+                editor.repaint()
+                caret = editor.cursorRect()
+                y = caret.center().y()
+                first = caret.center().x() + editor.fontMetrics().horizontalAdvance(editor.text()[0]) // 2
+                blank = QPoint(editor.width() - 4, y)
+                hover(editor, QPoint(first, y))
+                self.assertEqual(editor.cursor().shape(), Qt.CursorShape.IBeamCursor)
+                if field.suffix():
+                    unit = first + editor.fontMetrics().horizontalAdvance(field.cleanText())
+                    hover(editor, QPoint(unit, y))
+                    self.assertEqual(editor.cursor().shape(), Qt.CursorShape.ArrowCursor)
+                hover(editor, blank)
+                self.assertEqual(editor.cursor().shape(), Qt.CursorShape.ArrowCursor)
+                QTest.mouseClick(editor, Qt.MouseButton.LeftButton, pos=blank)
+                field.selectAll()
+                QTest.keyClicks(field, "27")
+                QTest.keyClick(field, Qt.Key.Key_Return)
+                self.assertEqual(field.value(), 27)
+                option = QStyleOptionSpinBox()
+                field.initStyleOption(option)
+                up = field.style().subControlRect(QStyle.CC_SpinBox, option, QStyle.SC_SpinBoxUp, field)
+                hover(field, up.center())
+                self.assertEqual((field.childAt(up.center()) or field).cursor().shape(), Qt.CursorShape.ArrowCursor)
+                QTest.mouseClick(field, Qt.MouseButton.LeftButton, pos=up.center())
+                self.assertEqual(field.value(), 27 + field.singleStep())
 
     def test_six_buttons_apply_typed_degrees_to_the_active_page(self):
         angle = self.window.findChild(QDoubleSpinBox, "rotationAngle")

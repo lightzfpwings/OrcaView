@@ -10,11 +10,12 @@ from threading import Event
 
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
+    QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
     QHeaderView, QLabel, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from orcaview.cli_io import check_output
+from orcaview.gui.numeric_fields import DecimalField
 from orcaview.gui.file_dialogs import suggested_file
 from orcaview.gui.orbital_viewport import OrbitalViewport
 from orcaview.i18n import diagnostic_text, tr
@@ -30,7 +31,7 @@ from orcaview.results.wavefunction_density import OccupiedSpace, atomic_populati
 
 
 def _number(minimum, maximum, value, step, decimals=2):
-    box = QDoubleSpinBox()
+    box = DecimalField()
     box.setDecimals(decimals)
     box.setRange(minimum, maximum)
     box.setSingleStep(step)
