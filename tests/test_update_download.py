@@ -125,10 +125,20 @@ class UpdateDownloadTests(unittest.TestCase):
         self.assertEqual(launcher.read_bytes(), b"my file")
 
     def test_windows_paths_cannot_escape_or_alias_the_installation(self):
-        for name in ("../outside", "/relative", "C:/bad", "path\\bad", "NUL.txt", "OrcaView.exe:bad"):
+        for name in ("../outside", "/relative", "C:/bad", "NUL.txt", "OrcaView.exe:bad"):
             with self.subTest(name=name), self.assertRaises(UpdateDownloadError):
                 self.install("Windows-x64.zip", windows_zip(name))
             self.assertEqual(list((self.work / "installs").iterdir()), [])
+
+    def test_zip_member_names_and_native_windows_separators(self):
+        from orcaview.application.update_download import _member_path
+        # ZipFile.writestr normalizes the native separator before writing on Windows.
+        # Exercise the raw-name check directly and a canonical nested member through the installer.
+        root = f"OrcaView-{VERSION}-Windows-x64"
+        with self.assertRaises(UpdateDownloadError):
+            _member_path(root + "/Examples\\extra.xyz", self.work, root)
+        launcher = self.install("Windows-x64.zip", windows_zip("Examples/extra.xyz"))
+        self.assertEqual((launcher.parent / "Examples/extra.xyz").read_bytes(), b"unrelated")
 
     @unittest.skipIf(os.name == "nt", "Linux bundle requires POSIX symlinks")
     def test_tar_preserves_python_alias_and_executable(self):

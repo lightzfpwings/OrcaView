@@ -9,6 +9,10 @@ on:
         description: Published release tag to check
         required: true
         type: string
+      live_update:
+        description: Test the running Windows updater against the current public release channel
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,13 +47,27 @@ jobs:
         if: hashFiles('packaging/check_windows_upgrade.py') != ''
         shell: bash
         env:
-          EVENT: ${{ github.event_name }}
-          PYTHONPATH: src
+          LIVE_UPDATE: ${{ github.event_name == 'release' || inputs.live_update }}
         run: |
-          python -m unittest discover -s tests -p test_update_download.py -v
           options=()
-          if [[ "$EVENT" == release ]]; then options+=(--published); fi
+          if [[ "$LIVE_UPDATE" == true ]]; then options+=(--published); fi
           python packaging/check_windows_upgrade.py assets "$RELEASE_TAG" "${options[@]}"
+      - name: Get portable installer tests from the workflow revision for a manual recheck
+        if: github.event_name == 'workflow_dispatch' && hashFiles('packaging/check_windows_upgrade.py') != ''
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: validation
+          persist-credentials: false
+          sparse-checkout: tests/test_update_download.py
+          sparse-checkout-cone-mode: false
+      - name: Check portable installer regressions
+        if: hashFiles('packaging/check_windows_upgrade.py') != ''
+        shell: bash
+        env:
+          PYTHONPATH: src
+          TEST_DIR: ${{ github.event_name == 'workflow_dispatch' && 'validation/tests' || 'tests' }}
+        run: python -m unittest discover -s "$TEST_DIR" -p test_update_download.py -v
 
   verify:
     name: ${{ matrix.runner }}
