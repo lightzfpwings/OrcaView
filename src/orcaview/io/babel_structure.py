@@ -92,7 +92,7 @@ class XYZFrame(NamedTuple):
     comment: str
 
 
-def read_xyz_frames(raw, name, *, remove_periodicity=False, cancel=None):
+def read_xyz_frames(raw, name, *, remove_periodicity=False, cancel=None, separator=None):
     """Read each XYZ frame with its own comment, length unit and column declarations."""
     lines = raw.decode("utf-8-sig").splitlines()
     if len(lines) < 2:
@@ -109,7 +109,7 @@ def read_xyz_frames(raw, name, *, remove_periodicity=False, cancel=None):
         frame = _read_xyz_frame(lines[start:end], name, remove_periodicity, "angstrom")
         frames.append(XYZFrame(frame, lines[start + 1]))
         start = end
-        while start < len(lines) and not lines[start].strip():
+        while start < len(lines) and lines[start].strip() in ("", separator):
             start += 1
     return tuple(frames)
 

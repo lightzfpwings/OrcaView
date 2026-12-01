@@ -3,10 +3,11 @@
 import math
 import re
 from dataclasses import dataclass
-from typing import Iterable, Sequence, Tuple, Union
+from typing import Iterable, Optional, Sequence, Tuple, Union
 
 from orcaview.core._validation import integer
 from orcaview.core.models import Atom
+from orcaview.core.provenance import ArtifactRef
 from ._native_output import _COORDINATE_HEADING, _NUMBER, _finite, cartesian_atoms
 
 
@@ -23,14 +24,24 @@ class LogProperty:
 @dataclass(frozen=True)
 class OptimizationFrame:
     energy_line: int
-    geometry_line: int
+    geometry_line: Optional[int]
     atoms: Tuple[Atom, ...]
+    trajectory_source: Optional[ArtifactRef] = None
+    trajectory_frame: Optional[int] = None
 
     def __post_init__(self):
         integer(self.energy_line, "Optimization energy line", 1)
-        integer(self.geometry_line, "Optimization geometry line", 1)
-        if self.geometry_line >= self.energy_line:
-            raise ValueError("Optimization coordinates must precede their energy")
+        if self.geometry_line is not None:
+            integer(self.geometry_line, "Optimization geometry line", 1)
+            if self.geometry_line >= self.energy_line:
+                raise ValueError("Optimization coordinates must precede their energy")
+            if self.trajectory_source is not None or self.trajectory_frame is not None:
+                raise ValueError("An optimization structure requires one geometry source")
+        else:
+            source = self.trajectory_source
+            if not isinstance(source, ArtifactRef) or source.format != "orca-optimization-trajectory" or not source.sha256:
+                raise ValueError("Optimization trajectory geometry requires an ORCA XYZ source with a digest")
+            integer(self.trajectory_frame, "Optimization trajectory frame", 1)
         if not isinstance(self.atoms, tuple) or not self.atoms or any(not isinstance(atom, Atom) for atom in self.atoms):
             raise ValueError("An optimization frame requires atomic coordinates")
         for atom in self.atoms:

@@ -1,7 +1,7 @@
 """Read independent result files for the workspace without calling Qt."""
 
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 from pathlib import Path
 import re
@@ -16,6 +16,9 @@ from orcaview.core.provenance import ArtifactRef, Provenance
 from orcaview.core.results import DatasetAxis, ResultDataset
 from orcaview.io.structure_record import StructureRecord
 from orcaview.orca._native_output import reported_geometry
+from orcaview.orca.irc_trajectories import attach_irc_trajectories
+from orcaview.orca.neb_trajectories import attach_neb_trajectories
+from orcaview.orca.optimization_trajectories import attach_optimization_trajectories
 from orcaview.orca.populations import population_columns
 from orcaview.orca.log_report import LogReport, job_sections, parse_log_report
 from orcaview.orca.output import parse_output
@@ -44,6 +47,14 @@ def _add_populations(lines, source, document, frame, geometry_line):
                                            unit, column.values, axis, method=column.method))
 
 
+def _read_log_report(path, lines, artifact):
+    report = parse_log_report(lines, artifact)
+    return replace(report,
+                   optimization_frames=attach_optimization_trajectories(path, lines, report),
+                   irc_paths=attach_irc_trajectories(path, report.irc_paths),
+                   neb_paths=attach_neb_trajectories(path, report.neb_paths, lines))
+
+
 def read_native_session(path: Path, confirmation=None):
     """Open the chosen file as a project if geometry is verified, otherwise as a log-only report."""
     path = path.resolve()
@@ -67,7 +78,7 @@ def read_native_session(path: Path, confirmation=None):
     inspection = inspect_orca_bytes(path, raw)
     text = raw.decode("utf-8-sig")
     lines = text.splitlines()
-    report = parse_log_report(lines, inspection.artifact)
+    report = _read_log_report(path, lines, inspection.artifact)
     if inspection.importable:
         result = commit_orca_output(inspection)
         document, frame = result.document, result.frame
@@ -76,7 +87,7 @@ def read_native_session(path: Path, confirmation=None):
         single = len(job_sections(lines)) == 1 and all(issue.code != "multiple_jobs" for issue in inspection.issues)
         geometry = reported_geometry(text) if single else None
         if geometry is None:
-            if report.properties or report.spectra:
+            if report.properties or report.spectra or report.irc_paths or report.neb_paths:
                 return report
             raise OrcaImportError(inspection.issues)
         atoms, charge, mult, line = geometry
@@ -105,5 +116,6 @@ def read_summary_view(path, job):
     result = parse_output(text, job)
     fields = json.dumps(asdict(result), ensure_ascii=False, indent=2)
     summary = tr("Source: {path}\nJob type: {job}\nSeparate import, not linked to the current structure.", path=path, job=job) + "\n\n" + fields
-    report = parse_log_report(text.splitlines(), ArtifactRef.from_bytes(raw, "orca-out", str(path.resolve())))
+    source = path.resolve()
+    report = _read_log_report(source, text.splitlines(), ArtifactRef.from_bytes(raw, "orca-out", str(source)))
     return SummaryView(summary, report)

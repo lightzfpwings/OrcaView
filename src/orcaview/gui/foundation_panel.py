@@ -13,6 +13,7 @@ from orcaview.core.snapshots import SelectionContext
 from orcaview.editing.coordinates import CoordinateDefinition, measure
 from orcaview.gui import typography
 from orcaview.gui.atom_table import AtomCoordinateTable
+from orcaview.gui.irc_dialog import IrcDialog
 from orcaview.gui.project_navigation import WrappingTreeLabel
 from orcaview.gui.population_dialog import PopulationDialog
 from orcaview.gui.population_map import PopulationMap, PopulationStyle, available_populations
@@ -22,6 +23,7 @@ from orcaview.gui.result_display import (
 )
 from orcaview.gui.result_table import CalculationResultTable, enable_table_copy
 from orcaview.gui.file_dialogs import set_document_directory
+from orcaview.gui.neb_dialog import NebDialog
 from orcaview.gui.normal_mode_dialog import NormalModeDialog
 from orcaview.gui.optimization_curve import OptimizationCurveDialog
 from orcaview.gui.spectrum_preview import SpectrumPreview
@@ -113,7 +115,8 @@ class FoundationPanel(QWidget):
         self._log_selection = None
         self._preview_index = 0
         self._opt_runs = ()
-        self._curve_dialog = self._mode_dialog = None
+        self._curve_dialog = self._irc_dialog = self._mode_dialog = None
+        self._neb_dialog = None
         self._preview_appearance = None
         self._series = ()
         self._merged_series = {}
@@ -133,10 +136,16 @@ class FoundationPanel(QWidget):
         self.curve_button = QPushButton(tr("Optimization curve…"))
         self.curve_button.setObjectName("optimizationCurve")
         self.curve_button.clicked.connect(self._open_curve)
+        self.irc_button = QPushButton(tr("IRC path…"))
+        self.irc_button.setObjectName("ircPath")
+        self.irc_button.clicked.connect(self._open_irc)
+        self.neb_button = QPushButton(tr("NEB-TS path…"))
+        self.neb_button.setObjectName("nebPath")
+        self.neb_button.clicked.connect(self._open_neb)
         self.modes_button = QPushButton(tr("Vibrational modes…"))
         self.modes_button.setObjectName("vibrationalModes")
         self.modes_button.clicked.connect(lambda: self._open_modes())
-        for button in (self.curve_button, self.modes_button):
+        for button in (self.curve_button, self.irc_button, self.neb_button, self.modes_button):
             header.addWidget(button)
             button.hide()
         layout.addLayout(header)
@@ -344,15 +353,22 @@ class FoundationPanel(QWidget):
             self._mode_dialog.viewport.set_appearance(settings, colors)
         if self._curve_dialog is not None:
             self._curve_dialog.preview.viewport.set_appearance(settings, colors)
+        if self._irc_dialog is not None:
+            self._irc_dialog.preview.viewport.set_appearance(settings, colors)
+        if self._neb_dialog is not None:
+            self._neb_dialog.preview.viewport.set_appearance(settings, colors)
 
     def _reset_log_plots(self):
-        for dialog in (self._curve_dialog, self._mode_dialog):
+        for dialog in (self._curve_dialog, self._irc_dialog, self._neb_dialog, self._mode_dialog):
             if dialog is not None:
                 dialog.close()
                 dialog.deleteLater()
-        self._curve_dialog = self._mode_dialog = None
+        self._curve_dialog = self._irc_dialog = self._mode_dialog = None
+        self._neb_dialog = None
         self._opt_runs = ()
         self.curve_button.hide()
+        self.irc_button.hide()
+        self.neb_button.hide()
         self.modes_button.hide()
 
     def _open_curve(self):
@@ -365,6 +381,28 @@ class FoundationPanel(QWidget):
         self._curve_dialog.show()
         self._curve_dialog.raise_()
         self._curve_dialog.activateWindow()
+
+    def _open_irc(self):
+        if not self._report or not self._report.irc_paths:
+            return
+        if self._irc_dialog is None:
+            self._irc_dialog = IrcDialog(self._report.irc_paths, self)
+            if self._preview_appearance is not None:
+                self._irc_dialog.preview.viewport.set_appearance(*self._preview_appearance)
+        self._irc_dialog.show()
+        self._irc_dialog.raise_()
+        self._irc_dialog.activateWindow()
+
+    def _open_neb(self):
+        if not self._report or not self._report.neb_paths:
+            return
+        if self._neb_dialog is None:
+            self._neb_dialog = NebDialog(self._report.neb_paths, self, source_name=log_filename(self._report))
+            if self._preview_appearance is not None:
+                self._neb_dialog.preview.viewport.set_appearance(*self._preview_appearance)
+        self._neb_dialog.show()
+        self._neb_dialog.raise_()
+        self._neb_dialog.activateWindow()
 
     def _open_modes(self, frequency_line=None, mode_index=None):
         if not self._report or not self._report.normal_modes:
@@ -429,6 +467,8 @@ class FoundationPanel(QWidget):
         report = self._report
         self._opt_runs = optimization_runs(report)
         self.curve_button.setVisible(bool(self._opt_runs))
+        self.irc_button.setVisible(bool(report and report.irc_paths))
+        self.neb_button.setVisible(bool(report and report.neb_paths))
         modes = report.normal_modes if report else ()
         has_frequencies = bool(report and any(t.kind in ("vibrations", "ir", "raman") for t in report.spectra))
         self.modes_button.setVisible(bool(modes) or has_frequencies)

@@ -6,8 +6,10 @@ from typing import Tuple
 
 from orcaview.core._validation import finite_number, integer, nonempty
 from orcaview.core.provenance import ArtifactRef
+from .irc import IrcPath, parse_irc_paths
 from .log_properties import LogProperty, OptimizationFrame, _CYCLE_CONTEXT, parse_log_properties, ranked_properties
 from .log_spectra import SpectrumTable, parse_log_spectra
+from .neb import NebPath, parse_neb_paths
 from .normal_modes import NormalModeGroup, parse_normal_modes
 
 
@@ -19,6 +21,8 @@ class LogReport:
     status: str
     normal_modes: Tuple[NormalModeGroup, ...] = ()
     optimization_frames: Tuple[OptimizationFrame, ...] = ()
+    irc_paths: Tuple[IrcPath, ...] = ()
+    neb_paths: Tuple[NebPath, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.source, ArtifactRef) or self.source.format != "orca-out" or not self.source.sha256:
@@ -26,6 +30,10 @@ class LogReport:
         nonempty(self.status, "Log status")
         if any(not isinstance(group, NormalModeGroup) for group in self.normal_modes):
             raise ValueError("Invalid normal mode group in log report")
+        if any(not isinstance(path, IrcPath) for path in self.irc_paths):
+            raise ValueError("Invalid IRC path in log report")
+        if any(not isinstance(path, NebPath) for path in self.neb_paths):
+            raise ValueError("Invalid NEB path in log report")
         for prop in self.properties:
             for label in (prop.group, prop.label):
                 nonempty(label, "Result label")
@@ -87,6 +95,7 @@ def parse_log_report(lines, artifact):
     lines = ["" if re.match(r"\s*\|\s*\d+>", line) else line for line in lines]
     sections = job_sections(lines)
     properties, tables, normal_modes, optimization_frames = [], [], [], []
+    irc_paths, neb_paths = [], []
     for n, (start, end) in enumerate(sections, 1):
         section = lines[start:end]
         frames = []
@@ -95,6 +104,8 @@ def parse_log_report(lines, artifact):
         printed = _SUBJOB.fullmatch(lines[start])
         step = f"Job {(printed[1] if printed else n)}" if len(sections) > 1 else ""
         normal_modes.extend(parse_normal_modes(section, start, step))
+        irc_paths.extend(parse_irc_paths(section, start, step))
+        neb_paths.extend(parse_neb_paths(section, start, step))
         optimization_frames.extend(replace(frame, energy_line=frame.energy_line + start,
                                            geometry_line=frame.geometry_line + start) for frame in frames)
         properties.extend(replace(p, line=p.line + start, context=" · ".join(filter(None, (step, p.context))))
@@ -105,7 +116,8 @@ def parse_log_report(lines, artifact):
     failure = re.compile(r"\s*\**\s*ORCA (?:finished by error termination|terminated abnormally)\b", re.I)
     final_start = sections[-1][0] if sections else 0
     normal_lines = [i for i in range(final_start, len(lines)) if normal.fullmatch(lines[i])]
-    last_data_line = max([p.line for p in properties] + [t.source_line for t in tables], default=0)
+    last_data_line = max([p.line for p in properties] + [t.source_line for t in tables]
+                         + [point.line for path in (*irc_paths, *neb_paths) for point in path.points], default=0)
     if any(failure.match(line) for line in lines):
         status = "Abnormal termination recorded"
     elif normal_lines and normal_lines[-1] + 1 >= last_data_line:
@@ -115,4 +127,4 @@ def parse_log_report(lines, artifact):
     if len(sections) > 1:
         status += " · multiple-job log"
     return LogReport(artifact, ranked_properties(properties), tuple(tables), status,
-                     tuple(normal_modes), tuple(optimization_frames))
+                     tuple(normal_modes), tuple(optimization_frames), tuple(irc_paths), tuple(neb_paths))

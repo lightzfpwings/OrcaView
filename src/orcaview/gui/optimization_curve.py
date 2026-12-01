@@ -236,6 +236,13 @@ class OptimizationCurveDialog(QDialog):
             self.preview.show_structure(None, tr("No usable coordinates were found for this point."))
         else:
             step = tr("Final") if point.step is None else tr("Optimization step {value}", value=point.step)
-            caption = tr("{step} · {energy} Eh · Coordinates at line {line}", step=step,
-                         energy=f"{point.energy:.15g}", line=frame.geometry_line)
+            energy = f"{point.energy:.15g}"
+            if frame.geometry_line is not None:
+                caption = tr("{step} · {energy} Eh · Coordinates at line {line}", step=step,
+                             energy=energy, line=frame.geometry_line)
+            else:
+                source = frame.trajectory_source.path_hint or "XYZ"
+                name = source.replace("\\", "/").rsplit("/", 1)[-1]
+                caption = tr("{step} · {energy} Eh · {name}, frame {frame}", step=step,
+                             energy=energy, name=name, frame=frame.trajectory_frame)
             self.preview.show_structure(Molecule(step, frame.atoms), caption)

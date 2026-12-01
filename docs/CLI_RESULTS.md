@@ -16,7 +16,7 @@ orcaview results work.oview.json --all -o full-results.json
 
 Select a geometry by its entry number, snapshot ID or frame ID. Select a dataset by number, persisted ID or unique kind. A per-atom CSV uses the coordinates and stable atom identities of the dataset's own frame. The status column distinguishes missing values, atoms outside its axis, and externally stored values. JSON retains shape, axis identities, units, quality notes, source records and the external array reference. The raw log remains separate from geometry-bound results. Use `--properties` for every parsed observation with its context, unit and original line, or select an individual series with `--property`.
 
-## Optimization and vibrational modes
+## Optimization, IRC, NEB-TS and vibrational modes
 
 Open an ORCA OPT or OptTS output and select **Result → Optimization curve…**. The chart preserves the printed cycle numbers and energy increases. Switch between absolute energy in Eh and the change from the first point in mEh. Click to select the printed cycle, energy and source line. Double-click a curve marker or an energy value in the table to inspect its structure in the adjacent preview. A diamond marks the separate stationary-point evaluation and opens its own coordinates. Compound outputs have a calculation selector. If a point has no usable Cartesian coordinates, the preview reports the missing frame. Saving the result as an OrcaView project retains the recorded frames for reopening.
 
@@ -25,6 +25,12 @@ Open or drop a multi-frame `.xyz`, `.extxyz`, or XYZ-formatted `.trj` file to br
 ```sh
 orcaview gui water_trj.xyz
 ```
+
+Open an ORCA IRC `.out` or `.log` file and select **Result → IRC path…**. The horizontal axis shows signed path steps. Zero marks the transition state when identified by ORCA, or the starting structure for a downhill run. Energies are shown in Eh. Double-click a point or a table energy to inspect its structure. Keep the ORCA trajectory files in the same directory as the log to include the Cartesian coordinates for each step. The complete trajectory (`*_IRC_Full_trj.xyz`) and individual forward, backward and downhill trajectories (`*_IRC_F_trj.xyz`, `*_IRC_B_trj.xyz`, `*_IRC_D_trj.xyz`) also open directly in the trajectory player. The log can display an energy curve when some coordinate files are missing. Projects saved with IRC frames retain those coordinates when reopened. [ORCA IRC tutorial](https://www.faccts.de/docs/orca/6.1/tutorials/react/irc.html)
+
+Open a NEB-TS `.out` or `.log` and select **Result → NEB-TS path…**. The final summary shows the band images, the climbing image, and the separately refined transition state when ORCA reports it. Double-click a curve point or table row to inspect its structure. The main log can also load iterations from its companion `*.NEB.log` in the same directory. Opening that companion log directly shows its recorded iterations. Keep the matching `*_MEP_ALL_trj.xyz` and `*_MEP_trj.xyz` or `*_MEP.allxyz` nearby to inspect their image coordinates. ORCA can write coordinates for an earlier iteration than the final summary. Each curve uses coordinates supported by its own source data. The **Optimization curve…** viewer shows the subsequent TS refinement cycles and can use the associated `*_trj.xyz` for coordinates omitted from the log. [ORCA NEB output formats](https://www.faccts.de/docs/orca/6.1/manual/contents/structurereactivity/neb.html)
+
+The trajectory player directly opens optimization `*_trj.xyz`, IRC trajectories and NEB initial, MEP, history and `.allxyz` files. Select a frame with the slider or play the original sequence. When an energy is present in its XYZ comment it appears with the structure.
 
 **Result → Vibrational modes…** plays the Cartesian displacements printed under `NORMAL MODES` on their reference geometry. Select a mode by its ORCA number and frequency in cm⁻¹. Imaginary frequencies retain their sign. The amplitude sets the peak excursion of the most mobile atom in Å, and playback speed controls the display tempo. Use **Equilibrium** to pause on the reference geometry. A frequency list or IR table alone can be inspected as a table. Playback also requires a complete displacement column and matching coordinates. Projects saved with vectors retain them when the original log moves. To add vectors to an older project, reopen the original output.
 

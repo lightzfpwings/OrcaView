@@ -19,6 +19,15 @@ WATER_PATH = (
 
 
 class TrajectoryFileTests(unittest.TestCase):
+    def test_orca_allxyz_image_separator_and_file_order(self):
+        with TemporaryDirectory() as temporary:
+            file = Path(temporary, "reaction_MEP.allxyz")
+            first, second = WATER_PATH.split("\n\n")
+            file.write_text(f"{first}\n>\n{second}>\n", encoding="utf-8")
+            result = read_structure_file(file)
+            self.assertIsInstance(result, OpenedTrajectory)
+            self.assertEqual([f.record.molecule.atoms[0].z for f in result.frames], [0., .045425])
+
     def test_multiframe_and_single_frame_use_the_same_opening_route(self):
         with TemporaryDirectory() as temporary:
             path = Path(temporary, "water_trj.xyz")

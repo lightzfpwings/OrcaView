@@ -1351,15 +1351,16 @@ class MainWindow(QMainWindow):
         self._start_read(Path(path), read_summary_view, job)
 
     def _show_summary(self, path, result):
+        show_report = result.report.properties or result.report.spectra or result.report.irc_paths or result.report.neb_paths
         if not self.session.molecule.atoms:
-            if result.report.properties or result.report.spectra:
+            if show_report:
                 self._show_log_only(path, result.report)
             else:
                 self.workspace_tabs.setCurrentWidget(self.input_page)
             return
         self.output_summary.setPlainText(result.text)
         self.tabs.setCurrentWidget(self.output_summary)
-        if result.report.properties or result.report.spectra:
+        if show_report:
             self._show_log_only(path, result.report)
         else:
             self.workspace_tabs.setCurrentWidget(self.input_page)

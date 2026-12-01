@@ -5,6 +5,7 @@ from dataclasses import asdict, fields
 from orcaview import (ADVANCED_PROJECT_SCHEMA_VERSION, BLOCK_PROJECT_SCHEMA_VERSION, BOND_STYLE_PROJECT_SCHEMA_VERSION,
                       EMPTY_DRAFT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION,
                       INPUT_TEXT_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
+                      IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION,
                       OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
                       SKETCH_PROJECT_SCHEMA_VERSION, SOLVATION_PROJECT_SCHEMA_VERSION,
                       STATE_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION)
@@ -124,11 +125,14 @@ def _artifact(record):
 
 
 def read_log_report(record, version):
+    from orcaview.orca.irc import IrcPath, IrcPoint
     from orcaview.orca.log_properties import OptimizationFrame
     from orcaview.orca.log_report import LogProperty, LogReport, SpectrumTable
+    from orcaview.orca.neb import NebPath, NebPoint
     from orcaview.orca.normal_modes import NormalMode, NormalModeGroup
     introduced = {"normal_modes": NORMAL_MODES_PROJECT_SCHEMA_VERSION,
-                  "optimization_frames": OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION}
+                  "optimization_frames": OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
+                  "irc_paths": IRC_PATHS_PROJECT_SCHEMA_VERSION, "neb_paths": NEB_PATHS_PROJECT_SCHEMA_VERSION}
     keys = [f.name for f in fields(LogReport) if version >= introduced.get(f.name, 0)]
     data = check_fields(record, keys, "LogReport")
     props = tuple(LogProperty(**_fields_for(p, LogProperty)) for p in _array(data["properties"]))
@@ -150,11 +154,39 @@ def read_log_report(record, version):
         group["modes"] = tuple(modes)
         groups.append(NormalModeGroup(**group))
     frames = []
+    frame_keys = (f.name for f in fields(OptimizationFrame)
+                  if version >= NEB_PATHS_PROJECT_SCHEMA_VERSION or not f.name.startswith("trajectory_"))
+    frame_keys = tuple(frame_keys)
     for raw_frame in _array(data.get("optimization_frames", [])):
-        frame = dict(_fields_for(raw_frame, OptimizationFrame))
-        frame["atoms"] = tuple(Atom(**_fields_for(a, Atom)) for a in _array(frame["atoms"]))
-        frames.append(OptimizationFrame(**frame))
-    return LogReport(_artifact(data["source"]), props, tuple(tables), data["status"], tuple(groups), tuple(frames))
+        frame = check_fields(raw_frame, frame_keys, "OptimizationFrame")
+        if version < NEB_PATHS_PROJECT_SCHEMA_VERSION and frame["geometry_line"] is None:
+            raise ValueError("Earlier optimization frames require a geometry line")
+        frames.append(_read_log_frame(frame, OptimizationFrame))
+    irc_paths = _read_log_paths(data.get("irc_paths", []), IrcPath, IrcPoint)
+    neb_paths = _read_log_paths(data.get("neb_paths", []), NebPath, NebPoint)
+    return LogReport(_artifact(data["source"]), props, tuple(tables), data["status"],
+                     tuple(groups), tuple(frames), irc_paths, neb_paths)
+
+
+def _read_log_frame(record, model):
+    frame = dict(record)
+    frame["atoms"] = tuple(Atom(**_fields_for(a, Atom)) for a in _array(frame["atoms"]))
+    if frame.get("trajectory_source") is not None:
+        frame["trajectory_source"] = _artifact(frame["trajectory_source"])
+    return model(**frame)
+
+
+def _read_log_paths(records, path_model, point_model):
+    paths = []
+    for raw_path in _array(records):
+        path = dict(_fields_for(raw_path, path_model))
+        path["points"] = tuple(_read_log_frame(_fields_for(point, point_model), point_model)
+                               for point in _array(path["points"]))
+        path["trajectory_names"] = tuple(_array(path["trajectory_names"]))
+        if path.get("iteration_source") is not None:
+            path["iteration_source"] = _artifact(path["iteration_source"])
+        paths.append(path_model(**path))
+    return tuple(paths)
 
 
 def _provenance(record):

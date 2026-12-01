@@ -23,19 +23,25 @@ from orcaview.io.quantum_structure import QUANTUM_FORMATS, read_quantum_structur
 from orcaview.io.structure_record import PeriodicStructureError, StructureRecord
 from orcaview.orca.gbw import file_state, publish_molden, run_converter
 from orcaview.orca.gbw_molden import has_builtin_layout
+from orcaview.orca.irc_trajectories import IRC_TRAJECTORY_SUFFIXES
 from orcaview.orca.orbital_files import ORCA_ORBITAL_SUFFIXES, molden_destination, orbital_kind
 from orcaview.preferences import read_preferences
 
 
 _EXTRA_FORMATS = {".qcin": "qchem-input", ".in": "qchem-input", ".input": "quantum-input", ".nw": "nwchem-input",
                   ".nwi": "nwchem-input", **dict.fromkeys(ORCA_ORBITAL_SUFFIXES, "orca-gbw"),
-                  ".cube": "gaussian-cube", ".cub": "gaussian-cube", ".trj": "xyz-trajectory"}
+                  ".cube": "gaussian-cube", ".cub": "gaussian-cube", ".trj": "xyz-trajectory",
+                  ".allxyz": "xyz-trajectory"}
 _FORMATS = {**BABEL_FORMATS, **QUANTUM_FORMATS, **_EXTRA_FORMATS}
 _WAVEFUNCTION = {"molden", "gaussian-fchk", "wfn", "wfx", "mwfn", "orca-gbw"}
+_ORCA_TRAJECTORY_SUFFIXES = (tuple(suffix.lower() for suffix in IRC_TRAJECTORY_SUFFIXES.values())
+                             + ("_mep_trj.xyz", "_mep_all_trj.xyz", "_initial_path_trj.xyz"))
 
 
 def structure_format(path, raw=None):
     name = path.name.lower()
+    if name.endswith(_ORCA_TRAJECTORY_SUFFIXES):
+        return "xyz-trajectory"
     if name in _FORMATS:
         return _FORMATS[name]
     for suffix in sorted(_FORMATS, key=len, reverse=True):
@@ -84,8 +90,8 @@ def open_file_filters(translate=str):
                       and value not in {"gaussian-cube", "xyz-trajectory"})
     waves = patterns(key for key, value in _FORMATS.items() if value in _WAVEFUNCTION)
     cubes = patterns(key for key, value in _FORMATS.items() if value == "gaussian-cube")
-    groups = (("Supported files", f"{structure} *.trj {inputs} {waves} {cubes} *.out *.log *.oview.json *.json"),
-              ("Molecular and crystal structures", structure), ("XYZ trajectories", "*.xyz *.extxyz *.trj"),
+    groups = (("Supported files", f"{structure} *.trj *.allxyz {inputs} {waves} {cubes} *.out *.log *.oview.json *.json"),
+              ("Molecular and crystal structures", structure), ("XYZ trajectories", "*.xyz *.extxyz *.trj *.allxyz"),
               ("Quantum chemistry input", inputs),
               ("ORCA output and logs", "*.out *.log"), ("Wavefunctions", waves), ("Cube grids", cubes),
               ("OrcaView projects", "*.oview.json *.json"), ("All files", "*"))
@@ -299,7 +305,8 @@ def read_structure_file(path, confirmation=None, cancel=None):
     strip_cell = confirmation is not None
     try:
         if fmt in ("xyz", "xyz-trajectory"):
-            frames = read_xyz_frames(raw, path.stem, remove_periodicity=strip_cell, cancel=cancel)
+            frames = read_xyz_frames(raw, path.stem, remove_periodicity=strip_cell, cancel=cancel,
+                                     separator=">" if path.suffix.lower() == ".allxyz" else None)
             if len(frames) > 1 or fmt == "xyz-trajectory":
                 return OpenedTrajectory(frames)
             record = frames[0].record
