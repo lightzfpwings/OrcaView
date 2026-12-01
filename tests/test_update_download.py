@@ -41,7 +41,7 @@ def linux_tar(link="python3.13"):
     root = f"OrcaView-{VERSION}-Linux-x86_64"
     data = BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as archive:
-        for filename in ["OrcaView", "python/bin/python3.13"]:
+        for filename in ("OrcaView", "python/bin/python3.13", "python/lib/python3.13/site-packages/orcaview/__init__.pyc"):
             entry = tarfile.TarInfo(root + "/" + filename)
             entry.mode = 0o755
             entry.size = len(b"contents")
@@ -137,6 +137,17 @@ class UpdateDownloadTests(unittest.TestCase):
         self.assertEqual(python.read_bytes(), b"contents")
         self.assertTrue(os.access(launcher, os.X_OK))
 
+    @unittest.skipIf(os.name == "nt", "Linux bundle requires POSIX symlinks")
+    def test_linux_update_replaces_the_entire_installation(self):
+        launcher = self.install("Linux-x86_64.tar.gz", linux_tar())
+        target = launcher.parent
+        (target / "backup").mkdir()
+        (target / "python" / "stale").write_text("old")
+        self.assertEqual(self.install("Linux-x86_64.tar.gz", linux_tar()), launcher.resolve())
+        self.assertEqual({p.name for p in target.iterdir()}, {"OrcaView", "python"})
+        self.assertEqual({p.name for p in target.parent.iterdir()}, {target.name})
+        self.assertTrue((target / "python/bin/python3").is_symlink())
+
     def test_tar_rejects_escaping_symlink(self):
         with self.assertRaises(UpdateDownloadError):
             self.install("Linux-x86_64.tar.gz", linux_tar("../../../../outside"))
@@ -218,29 +229,21 @@ class PortableReplacementTests(unittest.TestCase):
         with patch("sys.platform", "win32"), patch.dict(os.environ, {"ORCAVIEW_PORTABLE_EXE": str(exe)}):
             self.assertEqual(current_portable_installation(), exe.parent)
 
-    def test_onefile_upgrade_migrates_legacy_examples_and_rotates_pristine_backup(self):
+    def test_onefile_upgrade_keeps_only_the_new_archive_across_updates(self):
         self.seed()
-        (self.target / "private project.xyz").write_text("project")
+        (self.work / "private project.xyz").write_text("project")
         (self.target / "示例/water.xyz").write_text("edited")
-        (self.target / "示例/my input.inp").write_text("input")
-        asset, archive = self.flat_bundle("0.1.0a43")
-        install_portable(asset, archive, self.target)
-        self.assertEqual({p.name for p in self.target.iterdir()},
-                         {"OrcaView.exe", "LICENSE", "Examples", "private project.xyz"})
-        self.assertEqual((self.backup / self.init).read_text(), "0.1.0a40")
-        self.assertEqual((self.target / "Examples/water.xyz").read_text(), "edited")
-        (self.target / "python").mkdir()
-        (self.target / "python/mine").write_text("mine")
-        for version in ("0.1.0a44", "0.1.0a45"):
+        for version in ("0.1.0a43", "0.1.0a44", "0.1.0a45"):
+            (self.target / "backup").mkdir()
+            (self.target / "stale.txt").write_text("old")
             install_portable(*self.flat_bundle(version), self.target)
+            self.assertEqual({p.name for p in self.target.iterdir()}, {"OrcaView.exe", "LICENSE", "Examples"})
             self.assertEqual((self.target / "Examples/imports/ethanol.mol").read_text(), version)
-            self.assertEqual((self.target / "Examples/water.xyz").read_text(), "edited")
-            self.assertEqual((self.target / "Examples/my input.inp").read_text(), "input")
-            self.assertEqual((self.target / "private project.xyz").read_text(), "project")
-            self.assertEqual((self.target / "python/mine").read_text(), "mine")
-            self.assertFalse((self.backup / "python").exists())
-        for previous in self.work.glob("*.previous-preserved-*"):
-            self.assertFalse((previous / "OrcaView.exe").exists())
+            self.assertEqual((self.target / "Examples/water.xyz").read_text(), version)
+            self.assertEqual((self.work / "private project.xyz").read_text(), "project")
+            self.assertFalse(self.backup.exists())
+            self.assertFalse(tuple(self.work.glob(".orcaview-install-*")))
+            self.assertFalse(tuple(self.work.glob("*.update-lock")))
 
     def seed(self, legacy=False):
         asset, path = self.bundle("0.1.0a40")
@@ -253,41 +256,32 @@ class PortableReplacementTests(unittest.TestCase):
             (self.target / "OrcaView-cli.exe").write_text("legacy")
             (self.target / "LICENSE.txt").write_text("legacy")
 
-    def test_legacy_upgrade_reuses_named_directory_and_retains_private_projects(self):
+    def test_legacy_upgrade_reuses_named_directory_and_removes_retired_components(self):
         self.seed(legacy=True)
-        (self.target / "my project.ov").write_text("project")
+        (self.target / "retired.txt").write_text("data")
         (self.target / "示例/water.xyz").write_text("user-edited example")
         asset, path = self.bundle("0.1.0a42")
         self.assertEqual(install_portable(asset, path, self.target), self.target / "OrcaView.exe")
         self.assertEqual((self.target / self.init).read_text(), "0.1.0a42")
-        self.assertEqual((self.target / "my project.ov").read_text(), "project")
-        self.assertEqual((self.backup / self.init).read_text(), "0.1.0a40")
-        self.assertFalse((self.target / "ThirdParty").exists())
-        self.assertTrue((self.backup / "ThirdParty/SOURCES.txt").is_file())
-        self.assertEqual((self.target / "示例/water.xyz").read_text(), "user-edited example")
-        self.assertEqual((self.target / "示例/imports/ethanol.mol").read_text(), "0.1.0a40")
+        self.assertEqual({p.name for p in self.target.iterdir()}, {"OrcaView.exe", "python", "示例"})
+        self.assertEqual((self.target / "示例/water.xyz").read_text(), "0.1.0a42")
+        self.assertFalse(self.backup.exists())
 
-    def test_rotates_one_backup_preserving_only_local_edits(self):
+    def test_nested_unmanaged_files_are_removed_instead_of_merged(self):
         self.seed()
         (self.target / "示例/water.xyz").write_text("custom")
         (self.target / "示例/my input.inp").write_text("input")
         (self.target / "python/extra-data").write_text("user addition")
-        for version in ("0.1.0a42", "0.1.0a43", "0.1.0a44"):
-            asset, path = self.bundle(version)
-            install_portable(asset, path, self.target)
-            self.assertEqual((self.target / "示例/water.xyz").read_text(), "custom")
-            self.assertEqual((self.target / "示例/imports/ethanol.mol").read_text(), version)
-            self.assertEqual((self.target / "python/extra-data").read_text(), "user addition")
-            self.assertEqual((self.target / "示例/my input.inp").read_text(), "input")
-        self.assertEqual((self.backup / self.init).read_text(), "0.1.0a43")
-        for preserved in self.work.glob("*.previous-preserved-*"):
-            self.assertFalse((preserved / self.init).exists())
-            self.assertEqual((preserved / "示例/water.xyz").read_text(), "custom")
+        install_portable(*self.bundle("0.1.0a42"), self.target)
+        self.assertEqual((self.target / "示例/water.xyz").read_text(), "0.1.0a42")
+        self.assertFalse((self.target / "python/extra-data").exists())
+        self.assertFalse((self.target / "示例/my input.inp").exists())
 
     def test_relaunch_failure_rolls_back_and_pending_cancellation_leaves_installation_untouched(self):
         from orcaview.application import portable_replace
         from orcaview.application.update_download import prepare_portable_update
         self.seed()
+        (self.target / "recover-me.txt").write_text("old")
         asset, path = self.bundle("0.1.0a42")
         pending = prepare_portable_update(asset, path, self.target)
         pending.discard()
@@ -296,12 +290,34 @@ class PortableReplacementTests(unittest.TestCase):
         pending = prepare_portable_update(asset, path, self.target)
         with patch.object(portable_replace.subprocess, "Popen", side_effect=OSError("nt loader")):
             with self.assertRaisesRegex(OSError, "nt loader"):
-                portable_replace.activate(pending.staged, self.target, pending.backup, True,
-                                          pending.expected, relaunch=True)
+                portable_replace.activate(pending.staged, self.target, True, pending.expected, relaunch=True)
         self.assertEqual((self.target / self.init).read_text(), "0.1.0a40")
+        self.assertEqual((self.target / "recover-me.txt").read_text(), "old")
         self.assertFalse(self.backup.exists())
         pending.discard()
         self.assertFalse(pending.staged.parent.exists())
+
+    def test_failed_publish_and_rollback_keeps_the_original_tree_for_recovery(self):
+        from orcaview.application import portable_replace
+        from orcaview.application.update_download import prepare_portable_update
+
+        self.seed()
+        pending = prepare_portable_update(*self.flat_bundle("0.1.0a43"), self.target)
+        previous = pending.staged.parent / "previous"
+        move = portable_replace._move
+
+        def denied_after_retiring_original(source, destination):
+            if destination == self.target:
+                raise PermissionError("installation no longer writable")
+            move(source, destination)
+
+        with patch.object(portable_replace, "_move", side_effect=denied_after_retiring_original), \
+                self.assertRaisesRegex(OSError, "previous version is at"):
+            portable_replace.activate(pending.staged, self.target, True, pending.expected)
+        pending.discard()
+        self.assertEqual((previous / self.init).read_text(), "0.1.0a40")
+        self.assertTrue((pending.staged / "OrcaView.exe").is_file())
+        self.assertFalse(self.backup.exists())
 
     def test_stale_preparations_and_unrelated_backups_are_left_alone(self):
         from orcaview.application import portable_replace
@@ -309,29 +325,30 @@ class PortableReplacementTests(unittest.TestCase):
         self.seed()
         asset, path = self.bundle("0.1.0a42")
         pending = prepare_portable_update(asset, path, self.target)
+        self.backup.mkdir()
+        (self.backup / "unrelated.txt").write_text("unrelated")
         install_portable(asset, path, self.target)
         with self.assertRaisesRegex(ValueError, "installation has changed"):
-            portable_replace.activate(pending.staged, self.target, pending.backup, True, pending.expected)
+            portable_replace.activate(pending.staged, self.target, True, pending.expected)
         pending.discard()
-        (self.backup / ".orcaview-previous.json").unlink()
-        with self.assertRaisesRegex(UpdateDownloadError, "backup path"):
-            install_portable(asset, path, self.target)
-        self.assertEqual((self.backup / self.init).read_text(), "0.1.0a40")
+        self.assertEqual((self.backup / "unrelated.txt").read_text(), "unrelated")
         self.assertEqual((self.target / self.init).read_text(), "0.1.0a42")
 
     @unittest.skipIf(os.name == "nt", "symlink creation needs Windows developer privileges")
-    def test_old_backup_runtime_symlink_cannot_change_an_external_directory(self):
-        from orcaview.application import portable_replace
+    def test_clean_replacement_unlinks_old_symlinks_without_removing_their_targets(self):
         self.seed()
         external = self.work / "external"
         external.mkdir()
-        marker = external / "orcaview-files.json"
+        marker = external / "keep.txt"
         marker.write_text("{}")
-        previous = self.work / "previous"
-        previous.mkdir()
-        (previous / "python").symlink_to(external, target_is_directory=True)
-        (previous / ".orcaview-previous.json").write_text("marker")
-        portable_replace._retire_backup(previous, self.target)
+        (self.target / "external-link").symlink_to(external, target_is_directory=True)
+        install_portable(*self.flat_bundle("0.1.0a43"), self.target)
         self.assertTrue(marker.is_file())
-        retained, = self.work.glob("*.previous-preserved-*")
-        self.assertTrue((retained / "python").is_symlink())
+        self.assertFalse((self.target / "external-link").is_symlink())
+
+    def test_shared_folder_with_a_launcher_is_not_an_installation_replacement_target(self):
+        self.seed()
+        with patch.object(Path, "home", return_value=self.target):
+            with self.assertRaisesRegex(UpdateDownloadError, "dedicated OrcaView installation folder"):
+                install_portable(*self.flat_bundle("0.1.0a43"), self.target)
+        self.assertEqual((self.target / self.init).read_text(), "0.1.0a40")

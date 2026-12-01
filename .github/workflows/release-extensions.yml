@@ -115,6 +115,16 @@ jobs:
         env:
           QT_QPA_PLATFORM: ${{ runner.os == 'Windows' && 'windows' || 'offscreen' }}
         run: python -m unittest discover -s tests -p "test_inspector_*.py" -v
+      - name: Test trajectory tasks, OptTS frequencies and portable update replacement
+        if: hashFiles('tests/test_frame_task.py') != ''
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m unittest discover -s tests -p test_frame_task.py -v
+          python -m unittest discover -s tests -p test_edit_input_preview.py -k transition_state -v
+          python -m unittest discover -s tests -p test_update_download.py -k onefile_upgrade_keeps_only_the_new_archive -v
+          python -m unittest discover -s tests -p test_update_download.py -k relaunch_failure_rolls_back -v
       - name: Test atomic population label placement
         if: hashFiles('tests/test_population_label_placement.py') != ''
         env:

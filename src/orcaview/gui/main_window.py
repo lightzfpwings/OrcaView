@@ -23,6 +23,7 @@ from orcaview import __version__
 from orcaview.appearance import AppearanceStore
 from orcaview.gui import typography
 from orcaview.i18n import diagnostic_text, tr
+from orcaview.application.document import MoleculeDocument
 from orcaview.application.project import load_project, save_project
 from orcaview.application.session import Session
 from orcaview.application.structure_import import (
@@ -34,7 +35,7 @@ from orcaview.core.integrals import (
     auxiliary_options, basis_options, grid_options, integral_options, scalar_options,
 )
 from orcaview.core.methods import (
-    ACTIVE_SPACE_METHODS, ALL_JOBS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, METHOD_GROUPS,
+    ACTIVE_SPACE_METHODS, ALL_JOBS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS, FREQUENCY_JOBS, METHOD_GROUPS,
     METHODS, REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS, canonical_method, dispersion_options, frozen_core_options,
     inherited_opt_convergence, method_spelling, opt_convergence_options, pno_options, reference_options,
 )
@@ -52,6 +53,7 @@ from orcaview.gui.gbw_dialog import GbwOpenDialog
 from orcaview.gui.inspector_controls import apply_inspector_control_style
 from orcaview.gui.inspector_form import InspectorForm, InspectorLabel, InspectorScrollArea
 from orcaview.gui.language_settings import LanguageDialog, load_interface_language
+from orcaview.gui.log_input_dialog import LogInputDialog
 from orcaview.gui.manual import ManualDialog
 from orcaview.gui.native_input import edit_native_input
 from orcaview.gui.orbital_panel import OrbitalPanel
@@ -70,6 +72,7 @@ from orcaview.gui.workspace_columns import WorkspaceColumns
 from orcaview.gui.workspace_transition import WorkspaceTabs, WorkspaceTransition
 from orcaview.io.xyz import parse_xyz
 from orcaview.orca.input import render_input
+from orcaview.orca.preview import parse_preview
 from orcaview.results import OrcaImportError
 
 
@@ -216,6 +219,8 @@ class MainWindow(QMainWindow):
         self.design_panel.geometry_changed.connect(self._design_geometry_changed)
         self.design_panel.new_requested.connect(self._new_design)
         self.foundation_panel.design_requested.connect(self._design_result)
+        self.foundation_panel.frame_requested.connect(self._use_frame_for_task)
+        self.foundation_panel.log_input_requested.connect(self._show_log_inputs)
         self.viewport.selection_changed.connect(self._selection_changed)
         for viewport in self._viewports:
             viewport.selection_changed.connect(self._update_structure_image_action)
@@ -637,8 +642,12 @@ class MainWindow(QMainWindow):
         self._set_auto_option("frozen_core", frozen_core_options(method), spec)
         self._set_auto_option("pno_preset", pno_options(method), spec)
         self._set_auto_option("dispersion", dispersion_options(method), spec)
-        job_labels = {"SP": tr("Single-point energy  ·  SP"), "OPT": tr("Geometry optimization  ·  Opt"), "FREQ": tr("Frequencies"), "OPT_FREQ": tr("Optimization + frequencies"),
-                      "OPT_TS": tr("Transition state optimization · OptTS"), "IRC": tr("Intrinsic reaction coordinate · IRC")}
+        job_labels = {
+            "SP": tr("Single-point energy  ·  SP"), "OPT": tr("Geometry optimization  ·  Opt"),
+            "FREQ": tr("Frequencies"), "OPT_FREQ": tr("Optimization + frequencies"),
+            "OPT_TS": tr("Transition state optimization · OptTS"), "OPT_TS_FREQ": tr("OptTS + frequencies"),
+            "IRC": tr("Intrinsic reaction coordinate · IRC"),
+        }
         with QSignalBlocker(self.job):
             self.job.clear()
             for key in preset.job_types:
@@ -1090,12 +1099,15 @@ class MainWindow(QMainWindow):
 
     def _update_frequency_labels(self, spec):
         numerical = uses_numerical_frequencies(spec)
-        for job, label in (("FREQ", tr("Numerical frequencies  ·  NumFreq") if numerical else tr("Analytical frequencies  ·  Freq")),
-                           ("OPT_FREQ", tr("Optimization + numerical frequencies") if numerical else tr("Optimization + frequencies"))):
+        for job, label in (
+            ("FREQ", tr("Numerical frequencies  ·  NumFreq") if numerical else tr("Analytical frequencies  ·  Freq")),
+            ("OPT_FREQ", tr("Optimization + numerical frequencies") if numerical else tr("Optimization + frequencies")),
+            ("OPT_TS_FREQ", tr("OptTS + numerical frequencies") if numerical else tr("OptTS + frequencies")),
+        ):
             index = self.job.findData(job)
             if index >= 0:
                 self.job.setItemText(index, label)
-        self.method_form.setRowVisible(self.method_hint, numerical and spec.job_type in ("FREQ", "OPT_FREQ"))
+        self.method_form.setRowVisible(self.method_hint, numerical and spec.job_type in FREQUENCY_JOBS)
 
     def _update_preview(self, *, commit_settings=True) -> str:
         """Return the validated input shown in the preview, or an empty string on failure."""
@@ -1122,6 +1134,7 @@ class MainWindow(QMainWindow):
             spec = CalculationSpec(
                 method=method, basis=self.basis.currentData(), job_type=job_type,
                 opt_convergence=self.opt_convergence.currentData(),
+                numerical_frequency=self.session.calculation.numerical_frequency and job_type in FREQUENCY_JOBS,
                 cores=self.cores.value(), maxcore_mb=self.maxcore.value(),
                 scf_convergence=self.scf_convergence.currentData(), input_comments=self.session.calculation.input_comments,
                 integral_approximation=self.integral_approximation.currentData() or "Auto",
@@ -1220,7 +1233,8 @@ class MainWindow(QMainWindow):
     def open_file(self):
         if not self.open_file_action.isEnabled():
             return
-        filename, _ = QFileDialog.getOpenFileName(self, tr("Open file"), str(document_directory(self)), open_file_filters(tr))
+        filename, _ = QFileDialog.getOpenFileName(self, tr("Open file"), str(document_directory(self)),
+                                                  open_file_filters(tr), tr("All files") + " (*)")
         if filename:
             self.open_file_path(Path(filename))
 
@@ -1237,12 +1251,12 @@ class MainWindow(QMainWindow):
                 self._start_read(path, read_native_session)
             elif fmt == "orca-gbw":
                 self.open_gbw(path)
-            elif path.suffix.lower() == ".xyz" and path.stat().st_size <= 64 * 1024:
+            elif fmt == "xyz" and path.stat().st_size <= 64 * 1024:
                 # Small XYZ files can be opened immediately without an external converter.
                 result = read_structure_file(path)
                 if isinstance(result, (PeriodicFile, OpenedTrajectory)) or self._guard_discard():
                     self._display_read_result(path, result)
-            elif fmt in ("gaussian-cube", "xyz", "xyz-trajectory"):
+            elif fmt in ("gaussian-cube", "xyz"):
                 self._read_cancel = Event()
                 self._start_read(path, read_structure_file, None, self._read_cancel)
             else:
@@ -1334,9 +1348,19 @@ class MainWindow(QMainWindow):
             self._start_read(Path(path), read_native_session)
 
     def _show_native_result(self, path, session):
-        session.calculation = self.default_calculation
         self.open_result_session(session, opened_path=path, message=tr("Imported structure and results from {path.name}. The project can now be saved.", path=path))
         self.log.appendPlainText(tr("Imported results from {path} into a separate project.", path=path))
+        settings = session.log_report.settings_for_job("") if session.log_report else None
+        if settings is not None:
+            self._show_imported_settings_status(settings)
+
+    def _show_imported_settings_status(self, settings):
+        if settings.error:
+            message = tr("Some original ORCA settings require review. See Log input settings.")
+        else:
+            message = tr("Loaded calculation settings from the ORCA log.")
+        self.log.appendPlainText(message)
+        self.statusBar().showMessage(message, 10000)
 
     def open_output(self):
         if not self.summary_action.isEnabled():
@@ -1351,7 +1375,8 @@ class MainWindow(QMainWindow):
         self._start_read(Path(path), read_summary_view, job)
 
     def _show_summary(self, path, result):
-        show_report = result.report.properties or result.report.spectra or result.report.irc_paths or result.report.neb_paths
+        report = result.report
+        show_report = report.properties or report.spectra or report.irc_paths or report.neb_paths or report.input_settings
         if not self.session.molecule.atoms:
             if show_report:
                 self._show_log_only(path, result.report)
@@ -1374,11 +1399,74 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(tr("Viewing separate log {path.name}. The current project is retained.", path=path), 8000)
 
+    def _show_log_inputs(self):
+        report = self.foundation_panel.log_report
+        if report is not None and report.input_settings:
+            dialog = LogInputDialog(report.input_settings, self)
+            dialog.exec()
+            dialog.deleteLater()
+
+    def _frame_task_settings(self, selection):
+        molecule = selection.record.molecule
+        current = self.session.molecule
+        spec = self.session.calculation
+        report = self.foundation_panel.log_report
+        from_log = report is not None and report.source in selection.provenance.parents
+        # A separate report borrows settings only from the job that produced this frame.
+        separate_log = from_log and (self.session.log_report is not report or not current.atoms)
+        settings = report.settings_for_job(selection.job) if separate_log else None
+        if not separate_log and self.input_preview.pending:
+            current, _, spec, _ = parse_preview(self.input_preview.toPlainText(), current, spec)
+        if settings is not None and settings.calculation is not None:
+            spec = settings.calculation
+        if settings is not None and settings.charge is not None and settings.multiplicity is not None:
+            electronic_state = settings.charge, settings.multiplicity
+        elif not separate_log and Counter(a.element for a in molecule.atoms) == Counter(a.element for a in current.atoms):
+            electronic_state = current.charge, current.multiplicity
+        else:
+            try:
+                molecule.validate()
+            except ValueError:
+                electrons = replace(molecule, charge=0).electron_count
+                molecule = replace(molecule, charge=0, multiplicity=1 + electrons % 2)
+            electronic_state = molecule.charge, molecule.multiplicity
+        molecule = replace(molecule, charge=electronic_state[0], multiplicity=electronic_state[1])
+        molecule.validate()
+        return molecule, spec
+
+    def _use_frame_for_task(self, selection):
+        try:
+            molecule, spec = self._frame_task_settings(selection)
+            document = MoleculeDocument.from_molecule(molecule, selection.provenance,
+                                                      source_unit=selection.record.source_unit)
+        except ValueError as exc:
+            self._error(exc)
+            return
+        app = QApplication.instance()
+        windows = getattr(app, "_frame_task_windows", None)
+        if windows is None:
+            windows = app._frame_task_windows = set()
+        window = MainWindow(appearance_store=self.appearance_store)
+        windows.add(window)
+        window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        window.closing.connect(lambda: windows.discard(window))
+        window.session = Session.from_document(document, spec, "")
+        window._load_controls()
+        window.workspace_tabs.setCurrentWidget(window.input_page)
+        window.dirty = True
+        window._update_title()
+        window.statusBar().showMessage(tr("Started a new task from the selected frame."), 8000)
+        window.show()
+        window.raise_()
+        window.activateWindow()
+        return window
+
     def _show_trajectory(self, path, result):
         if self._trajectory_dialog is not None:
             self._trajectory_dialog.close()
             self._trajectory_dialog.deleteLater()
-        dialog = self._trajectory_dialog = TrajectoryDialog(path, result.frames, self)
+        dialog = self._trajectory_dialog = TrajectoryDialog(path, result.frames, self, source=result.source)
+        dialog.frame_requested.connect(self._use_frame_for_task)
         dialog.preview.viewport.set_appearance(self.appearance, self.appearance_store.overrides(self.appearance.palette_id))
         dialog.show()
         dialog.raise_()
@@ -1461,7 +1549,8 @@ class MainWindow(QMainWindow):
             dialog.button(QMessageBox.StandardButton.No).setText(tr("No"))
             dialog.setDefaultButton(QMessageBox.StandardButton.No)
             if dialog.exec() == QMessageBox.StandardButton.Yes:
-                reader = read_native_session if path.suffix.lower() in (".out", ".log") else read_structure_file
+                fmt = open_file_format(path, result.raw)
+                reader = read_native_session if fmt == "orca-output" else read_structure_file
                 self._start_read(path, reader, result, after_open=after_open)
             else:
                 self.statusBar().showMessage(tr("Periodic structures are unsupported."), 8000)

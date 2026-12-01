@@ -10,10 +10,10 @@ from orcaview import (
     ADVANCED_PROJECT_SCHEMA_VERSION, DOCUMENT_PROJECT_SCHEMA_VERSION, LEGACY_PROJECT_SCHEMA_VERSION,
     BLOCK_PROJECT_SCHEMA_VERSION, BOND_STYLE_PROJECT_SCHEMA_VERSION, EMPTY_DRAFT_PROJECT_SCHEMA_VERSION,
     HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, INPUT_TEXT_PROJECT_SCHEMA_VERSION, LOG_REPORT_PROJECT_SCHEMA_VERSION,
-    IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION,
+    IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION, LOG_INPUT_PROJECT_SCHEMA_VERSION,
     NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
     OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
-    SKETCH_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION, __version__,
+    SKETCH_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION, TS_FREQUENCY_PROJECT_SCHEMA_VERSION, __version__,
     SOLVATION_PROJECT_SCHEMA_VERSION, STATE_PROJECT_SCHEMA_VERSION,
 )
 from orcaview.core.methods import PATH_JOBS
@@ -21,8 +21,8 @@ from orcaview.core.provenance import ArtifactRef
 from orcaview.core.snapshots import GeometryRef
 from orcaview.orca.input import render_input
 from ._project_format import (
-    check_fields, has_advanced_settings, has_calculation_parameters, needs_optimization_schema, read_calculation,
-    read_document, read_log_report, read_molecule, trim_molecule_fields, write_calculation,
+    check_fields, has_advanced_settings, has_calculation_parameters, needs_frequency_schema, needs_optimization_schema,
+    read_calculation, read_document, read_log_report, read_molecule, trim_molecule_fields, write_calculation,
 )
 from .session import Session
 
@@ -47,7 +47,12 @@ def _payload(session, target):
     records = document.records() if document is not None else None
     molecules = [s.molecule for s in records[0]] if records is not None else [session.molecule]
     report = session.log_report
-    if report is not None and (report.neb_paths or any(frame.trajectory_source for frame in report.optimization_frames)):
+    if needs_frequency_schema(spec) or (report is not None and any(
+            item.calculation is not None and needs_frequency_schema(item.calculation) for item in report.input_settings)):
+        version = TS_FREQUENCY_PROJECT_SCHEMA_VERSION
+    elif report is not None and report.input_settings:
+        version = LOG_INPUT_PROJECT_SCHEMA_VERSION
+    elif report is not None and (report.neb_paths or any(frame.trajectory_source for frame in report.optimization_frames)):
         version = NEB_PATHS_PROJECT_SCHEMA_VERSION
     elif report is not None and report.irc_paths:
         version = IRC_PATHS_PROJECT_SCHEMA_VERSION
@@ -117,6 +122,12 @@ def _payload(session, target):
             if session.document.artifact(session.log_report.source.artifact_id) != session.log_report.source:
                 raise ValueError("The log and structure sources do not match")
             payload["log_report"] = asdict(session.log_report)
+            if version < LOG_INPUT_PROJECT_SCHEMA_VERSION:
+                del payload["log_report"]["input_settings"]
+            else:
+                for item, settings in zip(payload["log_report"]["input_settings"], report.input_settings):
+                    if settings.calculation is not None:
+                        item["calculation"] = write_calculation(settings.calculation, version)
             if version < NORMAL_MODES_PROJECT_SCHEMA_VERSION:
                 del payload["log_report"]["normal_modes"]
             if version < OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION:
@@ -187,7 +198,8 @@ def load_project(path: Path) -> Session:
             BOND_STYLE_PROJECT_SCHEMA_VERSION, EMPTY_DRAFT_PROJECT_SCHEMA_VERSION, SKETCH_PROJECT_SCHEMA_VERSION,
             INPUT_TEXT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION,
             OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION, OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
-            IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION):
+            IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION, LOG_INPUT_PROJECT_SCHEMA_VERSION,
+            TS_FREQUENCY_PROJECT_SCHEMA_VERSION):
         raise ValueError("Unsupported project version. Migrate the project explicitly")
     common = {"schema_version", "software_version", "calculation", "source_path"}
     extra = {"molecule"} if version == LEGACY_PROJECT_SCHEMA_VERSION else {"contract_version", "document"}

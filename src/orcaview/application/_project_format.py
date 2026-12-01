@@ -6,9 +6,11 @@ from orcaview import (ADVANCED_PROJECT_SCHEMA_VERSION, BLOCK_PROJECT_SCHEMA_VERS
                       EMPTY_DRAFT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION,
                       INPUT_TEXT_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
                       IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION,
+                      LOG_INPUT_PROJECT_SCHEMA_VERSION,
                       OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
                       SKETCH_PROJECT_SCHEMA_VERSION, SOLVATION_PROJECT_SCHEMA_VERSION,
-                      STATE_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION)
+                      STATE_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION,
+                      TS_FREQUENCY_PROJECT_SCHEMA_VERSION)
 from orcaview.core.block_options import BlockOverride
 from orcaview.core._state_methods import EARLIER_RESPONSE_FUNCTIONALS
 from orcaview.core.methods import EARLIER_METHODS, PATH_JOBS
@@ -77,11 +79,17 @@ def needs_optimization_schema(spec):
             (spec.method == "DLPNO-MP2" and (spec.job_type != "SP" or spec.wavefunction != "Auto")))
 
 
+def needs_frequency_schema(spec):
+    return spec.job_type == "OPT_TS_FREQ" or spec.numerical_frequency
+
+
 def _calculation_fields(version):
     if version >= SOLVATION_PROJECT_SCHEMA_VERSION:
         extra = ("scf_convergence", "input_comments") if version >= INPUT_TEXT_PROJECT_SCHEMA_VERSION else ()
         if version >= OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION:
             extra += ("opt_convergence",)
+        if version >= TS_FREQUENCY_PROJECT_SCHEMA_VERSION:
+            extra += ("numerical_frequency",)
         return _BASE_CALCULATION_FIELDS + _PARAMETER_FIELDS + _ADVANCED_FIELDS + ("solvation_model", "solvent") + extra
     if version >= ADVANCED_PROJECT_SCHEMA_VERSION:
         return _BASE_CALCULATION_FIELDS + _PARAMETER_FIELDS + _ADVANCED_FIELDS
@@ -109,6 +117,8 @@ def read_calculation(record, version):
         data = check_fields(record, keys, "Calculation settings")
     spec = CalculationSpec(**data)
     spec.validate()
+    if version < TS_FREQUENCY_PROJECT_SCHEMA_VERSION and needs_frequency_schema(spec):
+        raise ValueError("These frequency settings require project schema 20")
     if version < OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION and needs_optimization_schema(spec):
         raise ValueError("These optimization or DLPNO-MP2 reference settings require project schema 15")
     if version < SOLVATION_PROJECT_SCHEMA_VERSION and spec.job_type in PATH_JOBS:
@@ -126,13 +136,15 @@ def _artifact(record):
 
 def read_log_report(record, version):
     from orcaview.orca.irc import IrcPath, IrcPoint
+    from orcaview.orca.log_input import LogInputSettings
     from orcaview.orca.log_properties import OptimizationFrame
     from orcaview.orca.log_report import LogProperty, LogReport, SpectrumTable
     from orcaview.orca.neb import NebPath, NebPoint
     from orcaview.orca.normal_modes import NormalMode, NormalModeGroup
     introduced = {"normal_modes": NORMAL_MODES_PROJECT_SCHEMA_VERSION,
                   "optimization_frames": OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
-                  "irc_paths": IRC_PATHS_PROJECT_SCHEMA_VERSION, "neb_paths": NEB_PATHS_PROJECT_SCHEMA_VERSION}
+                  "irc_paths": IRC_PATHS_PROJECT_SCHEMA_VERSION, "neb_paths": NEB_PATHS_PROJECT_SCHEMA_VERSION,
+                  "input_settings": LOG_INPUT_PROJECT_SCHEMA_VERSION}
     keys = [f.name for f in fields(LogReport) if version >= introduced.get(f.name, 0)]
     data = check_fields(record, keys, "LogReport")
     props = tuple(LogProperty(**_fields_for(p, LogProperty)) for p in _array(data["properties"]))
@@ -164,8 +176,14 @@ def read_log_report(record, version):
         frames.append(_read_log_frame(frame, OptimizationFrame))
     irc_paths = _read_log_paths(data.get("irc_paths", []), IrcPath, IrcPoint)
     neb_paths = _read_log_paths(data.get("neb_paths", []), NebPath, NebPoint)
+    settings = []
+    for raw_input in _array(data.get("input_settings", [])):
+        values = dict(_fields_for(raw_input, LogInputSettings))
+        if values["calculation"] is not None:
+            values["calculation"] = read_calculation(values["calculation"], version)
+        settings.append(LogInputSettings(**values))
     return LogReport(_artifact(data["source"]), props, tuple(tables), data["status"],
-                     tuple(groups), tuple(frames), irc_paths, neb_paths)
+                     tuple(groups), tuple(frames), irc_paths, neb_paths, tuple(settings))
 
 
 def _read_log_frame(record, model):

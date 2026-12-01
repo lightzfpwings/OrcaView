@@ -6,7 +6,9 @@ import sys
 from orcaview.application.document import MoleculeDocument
 from orcaview.application.project import load_project
 from orcaview.application.session import Session
-from orcaview.application.structure_import import OpenedStructure, OpenedTrajectory, PeriodicFile, read_structure_file
+from orcaview.application.structure_import import (
+    OpenedStructure, OpenedTrajectory, PeriodicFile, open_file_format, read_structure_file,
+)
 from orcaview.core.models import CalculationSpec, Molecule
 from orcaview.core.provenance import Provenance
 from orcaview.gui.result_import import read_native_session
@@ -16,9 +18,10 @@ from orcaview.io.atomic_file import write_bytes
 
 def load_session(path, *, finite=False, calculation=None, allow_trajectory=False):
     source = Path(path).expanduser().resolve()
-    if source.suffix.lower() == ".json":
+    fmt = open_file_format(source)
+    if fmt == "orcaview-project":
         return load_project(source)
-    reader = read_native_session if source.suffix.lower() in (".out", ".log") else read_structure_file
+    reader = read_native_session if fmt == "orca-output" else read_structure_file
     result = reader(source)
     if isinstance(result, PeriodicFile):
         if not finite:
@@ -33,7 +36,9 @@ def load_session(path, *, finite=False, calculation=None, allow_trajectory=False
     if isinstance(result, LogReport):
         origin = Provenance("orca-log-report", parents=(result.source,))
         doc = MoleculeDocument.from_molecule(Molecule(source.stem, ()), origin)
-        session = Session.from_document(doc, calculation or CalculationSpec(), str(source))
+        settings = result.settings_for_job("")
+        spec = settings.calculation if settings is not None else None
+        session = Session.from_document(doc, calculation or spec or CalculationSpec(), str(source))
         session.log_report = result
         return session
     if calculation is not None:

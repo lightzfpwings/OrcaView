@@ -72,7 +72,7 @@ class OptimizationHistoryTests(unittest.TestCase):
             save_project(session, project)
             log.unlink()
             saved = json.loads(project.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], 16)
+            self.assertEqual(saved["schema_version"], 19)
             self.assertEqual(load_project(project).log_report, session.log_report)
             first = saved["log_report"]["optimization_frames"][0]
             first["energy_line"] = first["geometry_line"] + 1
@@ -80,7 +80,8 @@ class OptimizationHistoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "corresponding log energies"):
                 load_project(project)
             saved["schema_version"] = 15
-            del saved["log_report"]["optimization_frames"]
+            for key in ("optimization_frames", "irc_paths", "neb_paths", "input_settings"):
+                del saved["log_report"][key]
             project.write_text(json.dumps(saved), encoding="utf-8")
             legacy = load_project(project).log_report
             self.assertFalse(legacy.optimization_frames)

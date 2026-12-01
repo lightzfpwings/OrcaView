@@ -13,7 +13,7 @@ from orcaview.core.models import Molecule
 from orcaview.gui.result_display import report_text
 from orcaview.gui.result_table import enable_table_copy
 from orcaview.gui.spectrum_plot import axis_ticks
-from orcaview.gui.trajectory_dialog import FramePreview
+from orcaview.gui.trajectory_dialog import FramePreview, result_frame_selection
 from orcaview.i18n import tr
 
 
@@ -137,12 +137,13 @@ class _EnergyPlot(QWidget):
 
 
 class OptimizationCurveDialog(QDialog):
-    def __init__(self, runs, parent=None, *, frames=()):
+    def __init__(self, runs, parent=None, *, frames=(), source=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Optimization energy curve"))
         self.resize(1050 if frames else 755, 550)
         self.runs = runs
         self.frames = {frame.energy_line: frame for frame in frames}
+        self.source = source
         layout = QVBoxLayout(self)
         options = QHBoxLayout()
         self.run_choice = QComboBox()
@@ -220,6 +221,7 @@ class OptimizationCurveDialog(QDialog):
 
     def _select_point(self, row):
         self.plot.row = row
+        self.preview.select_row(row)
         self.warning.setVisible(0 <= row < len(self.plot.points) and self.plot.points[row].scf_warning)
         self.plot.update()
 
@@ -245,4 +247,7 @@ class OptimizationCurveDialog(QDialog):
                 name = source.replace("\\", "/").rsplit("/", 1)[-1]
                 caption = tr("{step} · {energy} Eh · {name}, frame {frame}", step=step,
                              energy=energy, name=name, frame=frame.trajectory_frame)
-            self.preview.show_structure(Molecule(step, frame.atoms), caption)
+            molecule = Molecule(step, frame.atoms)
+            job = self.runs[self.run_choice.currentIndex()].job
+            selection = result_frame_selection(molecule, frame, self.source, point.line, job)
+            self.preview.show_structure(molecule, caption, selection=selection, row=row)

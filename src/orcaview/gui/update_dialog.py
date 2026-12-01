@@ -8,13 +8,14 @@ from time import monotonic
 from PySide6.QtCore import QLocale, QObject, QRunnable, QStandardPaths, Qt, QThreadPool, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
+    QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout,
 )
 
 from orcaview import __version__
 from orcaview.application.macos_update import PreparedMacUpdate, current_macos_installation, prepare_macos_update
 from orcaview.application.update_download import (
-    current_portable_installation, download_update, install_portable, prepare_portable_update, schedule_portable_update,
+    UpdateCleanupError, current_portable_installation, download_update, install_portable, prepare_portable_update,
+    schedule_portable_update,
 )
 from orcaview.application.updates import RELEASES_URL, check_for_update
 from orcaview.i18n import diagnostic_text, tr
@@ -163,7 +164,8 @@ class UpdateDialog(QDialog):
         target = None if manual else self._current_installation()
         directory = None
         if target is None:
-            title = tr("Choose where to save the installer") if is_dmg else tr("Choose an installation location (select an existing OrcaView folder to replace it)")
+            title = (tr("Choose where to save the installer") if is_dmg else
+                     tr("Choose an installation folder. An existing OrcaView folder will be replaced in full."))
             directory = QFileDialog.getExistingDirectory(
                 self, title, QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation))
             if manual and directory and not is_dmg and Path(directory).resolve() == self._current_installation():
@@ -229,10 +231,8 @@ class UpdateDialog(QDialog):
         elif task.replace_target is not None:
             self._prepared = result
             self._controls()
-            message = tr("The update is ready. You can save your project now. OrcaView will update in place and restart when you quit.\n{path}",
+            message = tr("The update is ready. Save personal files outside this installation folder before quitting to replace it and restart OrcaView.\n{path}",
                          path=task.replace_target)
-            if not isinstance(result, PreparedMacUpdate):
-                message += "\n" + tr("Previous version backup: {path}", path=result.backup)
             self.status.setText(message)
         else:
             self._show_installation(task, result)
@@ -247,7 +247,7 @@ class UpdateDialog(QDialog):
             size = QLocale().formattedDataSize(release.asset.size)
             target = self._current_installation()
             if target is not None:
-                message += "\n" + tr("This installation will be updated in place: {path}", path=target)
+                message += "\n" + tr("This installation folder will be replaced in full: {path}", path=target)
             self.install_button.setText(tr("Download and replace…") if target is not None else tr("Download and install…"))
             self.status.setText(f"{message}\n{release.asset.name}  ({size})")
             self._controls(offer_download=True)
@@ -278,6 +278,9 @@ class UpdateDialog(QDialog):
                 update.install_on_exit()
             else:
                 schedule_portable_update(update)
+        except UpdateCleanupError as error:
+            QMessageBox.warning(self, tr("Check for Updates"), diagnostic_text(error))
+            return True
         except (OSError, RuntimeError) as error:
             update.discard()
             self._controls(offer_download=True)

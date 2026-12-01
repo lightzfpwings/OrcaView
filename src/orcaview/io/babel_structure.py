@@ -10,10 +10,10 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from orcaview.core.elements import ATOMIC_NUMBERS
+from orcaview.core.elements import ATOMIC_NUMBERS, ELEMENT_BY_NUMBER
 from orcaview.core.models import Atom, Bond, Molecule
 from orcaview.io.structure_record import PeriodicStructureError, StructureRecord
-from orcaview.io.xyz import _METADATA, parse_xyz_record, xyz_atom_count
+from orcaview.io.xyz import _METADATA, parse_xyz_lines, xyz_atom_count
 
 
 BABEL_FORMATS = {
@@ -72,18 +72,18 @@ def _read_xyz_frame(lines, name, remove_periodicity, default_unit):
         lines[1] += f" units={default_unit}"
     if "properties" in metadata:
         width, element, pos = _xyz_columns(metadata["properties"])
-        symbols = {number: symbol for symbol, number in ATOMIC_NUMBERS.items()}
+        numeric_elements = element[2].upper() == "I"
         for i in range(2, min(len(lines), 2 + int(lines[0]))):
             row = lines[i].split()
             if len(row) != width:
                 raise ValueError(f"Extended XYZ line {i + 1} does not match the Properties column count.")
             symbol = row[element[0]]
-            if element[2].upper() == "I":
-                symbol = symbols.get(int(symbol))
+            if numeric_elements:
+                symbol = ELEMENT_BY_NUMBER.get(int(symbol))
                 if symbol is None:
                     raise ValueError("Invalid atomic number in extended XYZ")
             lines[i] = " ".join((symbol, *row[pos:pos + 3]))
-    record = parse_xyz_record("\n".join(lines), name)
+    record = parse_xyz_lines(lines, name)
     return StructureRecord(record.molecule, record.source_unit, record.unit_source, removed_periodicity=periodic)
 
 
@@ -92,7 +92,21 @@ class XYZFrame(NamedTuple):
     comment: str
 
 
-def read_xyz_frames(raw, name, *, remove_periodicity=False, cancel=None, separator=None):
+def has_xyz_header(raw):
+    """Recognize an XYZ count, comment and first Cartesian row in a short probe."""
+    lines = re.split(rb"\r\n?|\n", raw, maxsplit=3)
+    if len(lines) < 3:
+        return False
+    try:
+        count, comment, first = (line.decode("utf-8-sig") for line in lines[:3])
+        xyz_atom_count(count)
+        _read_xyz_frame(["1", comment, first], "XYZ", True, "angstrom")
+    except (ValueError, OverflowError):
+        return False
+    return True
+
+
+def read_xyz_frames(raw, name, *, remove_periodicity=False, cancel=None):
     """Read each XYZ frame with its own comment, length unit and column declarations."""
     lines = raw.decode("utf-8-sig").splitlines()
     if len(lines) < 2:
@@ -109,7 +123,8 @@ def read_xyz_frames(raw, name, *, remove_periodicity=False, cancel=None, separat
         frame = _read_xyz_frame(lines[start:end], name, remove_periodicity, "angstrom")
         frames.append(XYZFrame(frame, lines[start + 1]))
         start = end
-        while start < len(lines) and lines[start].strip() in ("", separator):
+        # ORCA's allxyz dialect uses a line containing only '>' between frames.
+        while start < len(lines) and lines[start].strip() in ("", ">"):
             start += 1
     return tuple(frames)
 

@@ -6,7 +6,7 @@ from dataclasses import fields, replace
 from orcaview.core.block_options import BlockOverride, available_options, parse_option_value
 from orcaview.core.integrals import basis_options
 from orcaview.core.methods import (
-    ALL_JOBS, EXCITED_STATE_METHODS, METHODS, PNO_PRESETS, REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS,
+    ALL_JOBS, EXCITED_STATE_METHODS, FREQUENCY_JOBS, METHODS, PNO_PRESETS, REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS,
     canonical_method, inherited_opt_convergence, opt_convergence_options,
 )
 from orcaview.core.models import CalculationSpec, SCF_CONVERGENCE
@@ -97,6 +97,8 @@ def configure(session, args):
         changes.setdefault("solvent", None)
     if "job_type" in changes and "opt_convergence" not in changes:
         changes["opt_convergence"] = inherited_opt_convergence(spec.opt_convergence, changes["job_type"])
+    if changes.get("job_type", spec.job_type) not in FREQUENCY_JOBS:
+        changes["numerical_frequency"] = False
     spec = replace(spec, **changes)
     if args.clear_blocks:
         spec = replace(spec, block_options=())

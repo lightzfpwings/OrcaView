@@ -40,12 +40,16 @@ class MacInstallationTests(unittest.TestCase):
         return update.PreparedMacUpdate(temp, self.app, (stat.st_dev, stat.st_ino))
 
     def test_atomic_exchange_keeps_location_and_external_project(self):
+        extra = self.app / "Contents/backup"
+        extra.mkdir()
+        (extra / "old.json").write_text("obsolete")
         staged = self.staged()
         with patch.object(update, "_system") as launch:
             staged.install_on_exit()
         self.assertEqual(update._bundle_version(self.app), "0.1.0a42")
         launch.assert_called_once_with("/usr/bin/open", "-n", str(self.app))
         self.assertEqual(self.project.read_text(), "user work")
+        self.assertFalse(extra.exists())
         self.assertFalse(staged.workspace.exists())
 
     def test_relaunch_failure_rolls_back_and_intervening_update_is_rejected(self):

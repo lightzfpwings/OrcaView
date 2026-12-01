@@ -27,7 +27,7 @@ class OutputSummary:
 
 def parse_output(text: str, job_type: str = "SP") -> OutputSummary:
     """Summarize single-job output without parsing a compound or new_job task tree."""
-    from ..core.methods import ALL_JOBS, PATH_JOBS
+    from ..core.methods import ALL_JOBS, FREQUENCY_JOBS, OPTIMIZATION_JOBS, PATH_JOBS
     if job_type not in ALL_JOBS:
         raise ValueError("Unknown job type")
     upper = text.upper()
@@ -70,16 +70,18 @@ def parse_output(text: str, job_type: str = "SP") -> OutputSummary:
         warnings.append("Multiple jobs or subsequent calculations were detected. Their dependencies have not been verified.")
     if explicit_error:
         warnings.append("An abnormal termination was found after an earlier normal termination.")
-    needs_optimization = job_type in ("OPT", "OPT_FREQ", "OPT_TS")
+    needs_optimization = job_type in OPTIMIZATION_JOBS
+    has_frequency = job_type in FREQUENCY_JOBS
+    is_path_job = job_type in PATH_JOBS
     if not normal:
         warnings.append("No ORCA normal termination marker was found. The file may be incomplete or the calculation may have failed.")
     if scf is False:
         warnings.append("The final explicit SCF status indicates nonconvergence.")
     if needs_optimization and optimization is not True:
         warnings.append("Geometry convergence was not confirmed.")
-    if job_type in PATH_JOBS:
+    if is_path_job:
         warnings.append("Check the transition-state imaginary frequency or the IRC endpoints for reaction path jobs.")
-    if job_type in ("FREQ", "OPT_FREQ"):
+    if has_frequency:
         warnings.append("Frequency completeness and imaginary modes have not been verified for this frequency job.")
     if explicit_error:
         status = "failed"
@@ -91,7 +93,7 @@ def parse_output(text: str, job_type: str = "SP") -> OutputSummary:
         status = "unconverged"
     elif needs_optimization and optimization is None:
         status = "needs_review"
-    elif job_type in ("FREQ", "OPT_FREQ", *PATH_JOBS) or scf is None or energy is None:
+    elif has_frequency or is_path_job or scf is None or energy is None:
         status = "needs_review"
     else:
         status = "completed"

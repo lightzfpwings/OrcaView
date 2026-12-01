@@ -10,7 +10,9 @@ import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from weakref import finalize
 
-from .update_download import UpdateDownloadError, _check_asset, _check_cancelled, _publish_directory, _read_verified
+from .update_download import (
+    UpdateCleanupError, UpdateDownloadError, _check_asset, _check_cancelled, _publish_directory, _read_verified,
+)
 
 
 def _bundle_version(app):
@@ -70,8 +72,6 @@ class PreparedMacUpdate:
         self._cleanup = finalize(self, shutil.rmtree, workspace, True)
 
     def discard(self):
-        # A replaced administrator-owned bundle may keep some old files in
-        # the private staging directory even after the new app has launched.
         self._cleanup()
 
     def install_on_exit(self, *, relaunch=True):
@@ -98,7 +98,11 @@ class PreparedMacUpdate:
                 raise
         finally:
             os.close(fd)
-        self.discard()
+        self._cleanup.detach()
+        try:
+            shutil.rmtree(self.workspace)
+        except OSError as exc:
+            raise UpdateCleanupError(f"The new version is installed, but its temporary files could not be removed: {self.workspace}") from exc
 
 
 def _stage_app(asset, archive, staged, *, cancelled=None):

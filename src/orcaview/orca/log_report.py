@@ -7,7 +7,9 @@ from typing import Tuple
 from orcaview.core._validation import finite_number, integer, nonempty
 from orcaview.core.provenance import ArtifactRef
 from .irc import IrcPath, parse_irc_paths
+from .log_input import LogInputSettings, log_input_settings
 from .log_properties import LogProperty, OptimizationFrame, _CYCLE_CONTEXT, parse_log_properties, ranked_properties
+from .log_sections import SUBJOB, job_sections
 from .log_spectra import SpectrumTable, parse_log_spectra
 from .neb import NebPath, parse_neb_paths
 from .normal_modes import NormalModeGroup, parse_normal_modes
@@ -23,6 +25,7 @@ class LogReport:
     optimization_frames: Tuple[OptimizationFrame, ...] = ()
     irc_paths: Tuple[IrcPath, ...] = ()
     neb_paths: Tuple[NebPath, ...] = ()
+    input_settings: Tuple[LogInputSettings, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.source, ArtifactRef) or self.source.format != "orca-out" or not self.source.sha256:
@@ -34,6 +37,8 @@ class LogReport:
             raise ValueError("Invalid IRC path in log report")
         if any(not isinstance(path, NebPath) for path in self.neb_paths):
             raise ValueError("Invalid NEB path in log report")
+        if any(not isinstance(settings, LogInputSettings) for settings in self.input_settings):
+            raise ValueError("Invalid calculation settings in log report")
         for prop in self.properties:
             for label in (prop.group, prop.label):
                 nonempty(label, "Result label")
@@ -64,36 +69,19 @@ class LogReport:
                     if cell is not None and not isinstance(cell, str):
                         finite_number(cell, "Spectral data")
 
-
-_SUBJOB = re.compile(r"\s*\**\s*(?:COMPOUND JOB|JOB (?:NUMBER|NO\.))\s*[:#]?\s*(\d+)\s*\**\s*", re.I)
-
-
-def job_sections(lines):
-    """Partition printed subjobs without treating ORCA's lists of contributors as headers."""
-    starts = [0]
-    seen_version = False
-    seen_banner = False
-    for index, line in enumerate(lines):
-        if _SUBJOB.fullmatch(line):
-            starts.append(index)
-        elif re.fullmatch(r"\s*\*\s*O\s+R\s+C\s+A\s*\*\s*", line, re.I):
-            if seen_banner or seen_version:
-                starts.append(index)
-                seen_version = False
-            seen_banner = True
-        elif re.match(r"\s*Program Version\s+\d", line, re.I):
-            if seen_version:
-                starts.append(index)
-            seen_version = True
-    return tuple((start, end) for start, end in zip(starts, [*starts[1:], len(lines)]) if start < end)
+    def settings_for_job(self, job):
+        matches = tuple(settings for settings in self.input_settings if settings.job == job)
+        return matches[0] if len(matches) == 1 else None
 
 
-def parse_log_report(lines, artifact):
+def parse_log_report(lines, artifact, *, sections=None):
     # Preserve source row numbers while dropping echoed input and its comments.
     if isinstance(lines, str):
         lines = lines.splitlines()
+    if sections is None:
+        sections = job_sections(lines)
+    inputs = log_input_settings(lines, sections=sections)
     lines = ["" if re.match(r"\s*\|\s*\d+>", line) else line for line in lines]
-    sections = job_sections(lines)
     properties, tables, normal_modes, optimization_frames = [], [], [], []
     irc_paths, neb_paths = [], []
     for n, (start, end) in enumerate(sections, 1):
@@ -101,7 +89,7 @@ def parse_log_report(lines, artifact):
         frames = []
         props = parse_log_properties(section, optimization_frames=frames)
         spectra = parse_log_spectra(section)
-        printed = _SUBJOB.fullmatch(lines[start])
+        printed = SUBJOB.fullmatch(lines[start])
         step = f"Job {(printed[1] if printed else n)}" if len(sections) > 1 else ""
         normal_modes.extend(parse_normal_modes(section, start, step))
         irc_paths.extend(parse_irc_paths(section, start, step))
@@ -127,4 +115,4 @@ def parse_log_report(lines, artifact):
     if len(sections) > 1:
         status += " · multiple-job log"
     return LogReport(artifact, ranked_properties(properties), tuple(tables), status,
-                     tuple(normal_modes), tuple(optimization_frames), tuple(irc_paths), tuple(neb_paths))
+                     tuple(normal_modes), tuple(optimization_frames), tuple(irc_paths), tuple(neb_paths), inputs)

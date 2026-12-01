@@ -32,6 +32,10 @@ class UpdateCancelled(UpdateDownloadError):
     """The user cancelled the active operation."""
 
 
+class UpdateCleanupError(UpdateDownloadError):
+    """The update was installed, but the system denied temporary-file cleanup."""
+
+
 _BLOCK = 256 * 1024
 _PACKAGE = re.compile(r"OrcaView-([A-Za-z0-9.+_-]+)(?:[-.]macOS-arm64\.dmg|-Windows-x64(?:-portable)?\.zip|-Linux-x86_64\.tar\.gz)")
 _BAD_ASSET = "The update package information is invalid."
@@ -263,7 +267,6 @@ def _extract(asset, archive, stage, cancelled):
 class PreparedPortableUpdate:
     staged: Path
     target: Path
-    backup: Path
     windows: bool
     expected: list
 
@@ -285,7 +288,10 @@ def prepare_portable_update(asset, archive, target, *, cancelled=None):
     if not portable_replace.installation(target, windows):
         raise UpdateDownloadError("The selected folder is not an existing OrcaView installation.")
     target = target.resolve()
-    backup = target.with_name(target.name + ".previous")
+    try:
+        portable_replace.check_replace_directory(target)
+    except ValueError as exc:
+        raise UpdateDownloadError(str(exc)) from exc
     work = None
     try:
         expected = portable_replace.fingerprint(target, windows)
@@ -293,7 +299,7 @@ def prepare_portable_update(asset, archive, target, *, cancelled=None):
         _extract(asset, archive, work, cancelled)
         if not portable_replace.installation(work / root, windows):
             raise UpdateDownloadError(_BAD_ARCHIVE)
-        return PreparedPortableUpdate(work / root, target, backup, windows, expected)
+        return PreparedPortableUpdate(work / root, target, windows, expected)
     except BaseException as exc:
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
@@ -336,7 +342,7 @@ def schedule_portable_update(prepared, *, relaunch=True):
         plan = work / "update.json"
         token = uuid4().hex
         (tool / ".orcaview-helper-token").write_text(token)
-        data = {"helper_token": token, "relaunch": relaunch, "target": str(prepared.target), "backup": str(prepared.backup),
+        data = {"helper_token": token, "relaunch": relaunch, "target": str(prepared.target),
                 "package": prepared.staged.name, "windows": prepared.windows, "expected": prepared.expected}
         plan.write_text(json.dumps(data), encoding="utf-8")
         options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
@@ -374,7 +380,7 @@ def install_portable(asset: UpdateAsset, archive: Path, directory: Path, *, canc
         pending = prepare_portable_update(asset, archive, target, cancelled=cancelled)
         try:
             _check_cancelled(cancelled)
-            return portable_replace.activate(pending.staged, pending.target, pending.backup, windows, pending.expected)
+            return portable_replace.activate(pending.staged, pending.target, windows, pending.expected)
         except (OSError, ValueError) as exc:
             raise UpdateDownloadError(f"Could not update the installation: {exc}") from exc
         finally:

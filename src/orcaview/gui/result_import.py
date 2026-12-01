@@ -20,7 +20,8 @@ from orcaview.orca.irc_trajectories import attach_irc_trajectories
 from orcaview.orca.neb_trajectories import attach_neb_trajectories
 from orcaview.orca.optimization_trajectories import attach_optimization_trajectories
 from orcaview.orca.populations import population_columns
-from orcaview.orca.log_report import LogReport, job_sections, parse_log_report
+from orcaview.orca.log_report import LogReport, parse_log_report
+from orcaview.orca.log_sections import job_sections
 from orcaview.orca.output import parse_output
 from orcaview.results import OrcaImportError, commit_orca_output
 from orcaview.results.orca_native import inspect_orca_bytes
@@ -47,10 +48,10 @@ def _add_populations(lines, source, document, frame, geometry_line):
                                            unit, column.values, axis, method=column.method))
 
 
-def _read_log_report(path, lines, artifact):
-    report = parse_log_report(lines, artifact)
+def _read_log_report(path, lines, artifact, sections):
+    report = parse_log_report(lines, artifact, sections=sections)
     return replace(report,
-                   optimization_frames=attach_optimization_trajectories(path, lines, report),
+                   optimization_frames=attach_optimization_trajectories(path, lines, report, sections=sections),
                    irc_paths=attach_irc_trajectories(path, report.irc_paths),
                    neb_paths=attach_neb_trajectories(path, report.neb_paths, lines))
 
@@ -78,16 +79,17 @@ def read_native_session(path: Path, confirmation=None):
     inspection = inspect_orca_bytes(path, raw)
     text = raw.decode("utf-8-sig")
     lines = text.splitlines()
-    report = _read_log_report(path, lines, inspection.artifact)
+    sections = job_sections(lines)
+    report = _read_log_report(path, lines, inspection.artifact, sections)
     if inspection.importable:
         result = commit_orca_output(inspection)
         document, frame = result.document, result.frame
         line = inspection.evidence.geometry_line
     else:
-        single = len(job_sections(lines)) == 1 and all(issue.code != "multiple_jobs" for issue in inspection.issues)
+        single = len(sections) == 1 and all(issue.code != "multiple_jobs" for issue in inspection.issues)
         geometry = reported_geometry(text) if single else None
         if geometry is None:
-            if report.properties or report.spectra or report.irc_paths or report.neb_paths:
+            if report.properties or report.spectra or report.irc_paths or report.neb_paths or report.input_settings:
                 return report
             raise OrcaImportError(inspection.issues)
         atoms, charge, mult, line = geometry
@@ -97,7 +99,9 @@ def read_native_session(path: Path, confirmation=None):
         frame = document.add_frame(document.head.ref, f"orca-out:{report.source.sha256}:{line}",
                                    molecule, document.head.atom_ids, origin)
     _add_populations(lines, report.source, document, frame, line)
-    session = Session.from_document(document, CalculationSpec(), str(path))
+    settings = report.settings_for_job("")
+    spec = settings.calculation if settings is not None else None
+    session = Session.from_document(document, spec or CalculationSpec(), str(path))
     session.log_report = report
     return session
 
@@ -117,5 +121,6 @@ def read_summary_view(path, job):
     fields = json.dumps(asdict(result), ensure_ascii=False, indent=2)
     summary = tr("Source: {path}\nJob type: {job}\nSeparate import, not linked to the current structure.", path=path, job=job) + "\n\n" + fields
     source = path.resolve()
-    report = _read_log_report(source, text.splitlines(), ArtifactRef.from_bytes(raw, "orca-out", str(source)))
+    lines = text.splitlines()
+    report = _read_log_report(source, lines, ArtifactRef.from_bytes(raw, "orca-out", str(source)), job_sections(lines))
     return SummaryView(summary, report)

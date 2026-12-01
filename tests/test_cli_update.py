@@ -63,12 +63,13 @@ class UpdateCliTests(unittest.TestCase):
             fetch.assert_not_called()
 
     def test_replace_current_returns_scheduled_instead_of_relaunching_or_claiming_success(self):
-        prepared = Mock(target=self.root, backup=self.root / "old", staged=self.root / "stage" / "OrcaView")
+        prepared = Mock(target=self.root, staged=self.root / "stage" / "OrcaView")
         with patch.object(cli_update, "current_portable_installation", return_value=self.root), \
                 patch.object(cli_update, "prepare_portable_update", return_value=prepared) as prepare, \
                 patch.object(cli_update, "schedule_portable_update") as schedule:
             report = self.call("replace-current", "--archive", self.root / "archive")
             self.assertEqual(report["status"], "scheduled")
+            self.assertNotIn("backup", report)
             self.assertEqual(Path(report["error_file"]), prepared.staged.parent / "update-error.txt")
             prepare.assert_called_once_with(self.asset, self.root / "archive", self.root)
             schedule.assert_called_once_with(prepared, relaunch=False)
@@ -79,7 +80,7 @@ class UpdateCliTests(unittest.TestCase):
         work = self.root / ".orcaview-install-test"
         work.mkdir()
         plan = work / "update.json"
-        plan.write_text(json.dumps({"target": str(target), "backup": str(self.root / "existing.previous"),
+        plan.write_text(json.dumps({"target": str(target),
                                      "windows": False, "package": "OrcaView-new", "expected": [], "relaunch": False}))
         with patch.object(portable_replace, "installation", return_value=True), \
                 patch.object(portable_replace, "_wait_parent"), \

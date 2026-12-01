@@ -22,8 +22,8 @@ class CommonBlockOptionsTests(unittest.TestCase):
                     self.assertEqual(len(keys), len(available))
                     self.assertIn(("output", "PrintLevel"), keys)
                     self.assertIn(("scf", "AutoStart"), keys)
-                    self.assertEqual(("geom", "MaxIter") in keys, job in ("OPT", "OPT_FREQ", "OPT_TS"))
-                    self.assertEqual(("freq", "ProjectTR") in keys, job in ("FREQ", "OPT_FREQ"))
+                    self.assertEqual(("geom", "MaxIter") in keys, job in ("OPT", "OPT_FREQ", "OPT_TS", "OPT_TS_FREQ"))
+                    self.assertEqual(("freq", "ProjectTR") in keys, job in ("FREQ", "OPT_FREQ", "OPT_TS_FREQ"))
 
     def test_electronic_engines_have_distinct_scf_controls(self):
         for method in ("HF", "B3LYP", "HF-3c", "FCI", "MRCC-CCSDT"):

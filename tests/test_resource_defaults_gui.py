@@ -61,7 +61,7 @@ class DesktopResourceTests(unittest.TestCase):
         self.assert_resources(16, 4096)
         self.detect.assert_called_once_with()
 
-    def test_project_and_structure_keep_explicit_settings_and_new_output_uses_defaults(self):
+    def test_project_and_structure_keep_explicit_settings_and_output_imports_resources(self):
         w = self.window
         with TemporaryDirectory() as folder:
             project = Path(folder, "water.oview.json")
@@ -77,18 +77,18 @@ class DesktopResourceTests(unittest.TestCase):
         w._read_future.result(10)
         w._finish_read()
         self.assertIsNotNone(w.session.log_report)
-        self.assert_resources(16, 4096)
+        self.assert_resources(1, 4096)
         self.detect.assert_called_once_with()
 
-    def test_gui_command_uses_window_defaults_for_raw_files_and_saved_project_resources(self):
+    def test_gui_command_loads_resources_for_structure_log_and_project(self):
         from orcaview.cli_render import _configure_window, add_gui_options
 
         w = self.window
         parser = ArgumentParser()
         add_gui_options(parser)
-        for path in ("examples/water.xyz", "examples/m5_orca/water-sp.out"):
+        for path, cores in (("examples/water.xyz", 16), ("examples/m5_orca/water-sp.out", 1)):
             _configure_window(w, parser.parse_args([path]))
-            self.assert_resources(16, 4096)
+            self.assert_resources(cores, 4096)
         with TemporaryDirectory() as folder:
             project = Path(folder, "custom.oview.json")
             w.cores.setValue(18)

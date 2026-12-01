@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 import re
-from typing import NamedTuple, Tuple, Union
+from typing import NamedTuple, Sequence, Tuple, Union
 
 from ..core.models import Atom, Molecule
 from ..core.units import convert_length
@@ -56,7 +56,11 @@ def xyz_atom_count(line: str) -> int:
 
 def parse_xyz_record(text: str, name: str = "Molecule") -> XYZRecord:
     """Keep whether the length unit was declared or supplied by the XYZ default."""
-    lines = text.splitlines()
+    return parse_xyz_lines(text.splitlines(), name)
+
+
+def parse_xyz_lines(lines: Sequence[str], name: str) -> XYZRecord:
+    """Read one complete frame, including its atom count and comment."""
     if len(lines) < 2:
         raise ValueError("XYZ must include the atom count and a comment line.")
     count = xyz_atom_count(lines[0])

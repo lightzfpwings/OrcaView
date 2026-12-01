@@ -8,7 +8,8 @@ from .block_options import BlockOverride, available_options, validated_block_val
 from .elements import ATOMIC_NUMBERS
 from .integrals import BASES, orbital_and_aux_keywords
 from .methods import (
-    ALL_JOBS, METHODS, dispersion_options, frozen_core_options, opt_convergence_options, pno_options, reference_options,
+    ALL_JOBS, FREQUENCY_JOBS, METHODS, dispersion_options, frozen_core_options, opt_convergence_options,
+    pno_options, reference_options,
 )
 from ._state_methods import validate_parameters
 from .solvation import validate_solvation
@@ -168,6 +169,7 @@ class CalculationSpec:
     scf_convergence: str = "Auto"
     input_comments: Tuple[str, ...] = ()
     opt_convergence: str = "Auto"
+    numerical_frequency: bool = False
 
     @property
     def peak_maxcore_per_process(self) -> int:
@@ -189,6 +191,10 @@ class CalculationSpec:
         if self.job_type not in METHODS[self.method].job_types:
             allowed = ", ".join(METHODS[self.method].job_types)
             raise ValueError(f"The current {self.method} template supports these job types: {allowed}")
+        if type(self.numerical_frequency) is not bool:
+            raise ValueError("The numerical frequency setting must be a boolean")
+        if self.numerical_frequency and self.job_type not in FREQUENCY_JOBS:
+            raise ValueError("Numerical frequencies require a frequency job")
         if self.opt_convergence not in opt_convergence_options(self.job_type):
             raise ValueError(f"{self.job_type} does not support optimization preset {self.opt_convergence!r}")
         _integer(self.cores, "CPU core count", 1)

@@ -274,6 +274,40 @@ H -.8 0 .6
                 self.assertEqual(session.apply_input_preview(raw), raw)
                 self.assertEqual(session.calculation, spec)
 
+    def test_transition_state_and_frequency_keywords_share_one_job(self):
+        for method, keyword in (("B3LYP", "Freq"), ("B3LYP-D4", "AnFreq"), ("r2SCAN-3c", "NumFreq")):
+            with self.subTest(method=method, keyword=keyword):
+                session = Session(calculation=CalculationSpec(method=method))
+                raw = session.input_text().replace(" SP\n", f" OptTS TightOpt {keyword}\n")
+                raw = raw.replace("* xyz", "%geom Calc_Hess true end\n%freq ProjectTR true end\n* xyz")
+                normalized = session.apply_input_preview(raw)
+                expected = "NumFreq" if keyword == "NumFreq" else "Freq"
+                self.assertIn(f" OptTS TightOpt {expected}\n", normalized)
+                self.assertIn("%geom\n  Calc_Hess true\nend\n%freq\n  ProjectTR true\nend", normalized)
+                spec = session.calculation
+                self.assertEqual((spec.job_type, spec.opt_convergence), ("OPT_TS_FREQ", "TightOpt"))
+                self.assertEqual(spec.numerical_frequency, keyword == "NumFreq")
+                self.assertEqual(Session().apply_input_preview(normalized), normalized)
+                with self.assertRaisesRegex(ValueError, "Conflicting job keywords"):
+                    session.apply_input_preview(raw.replace("OptTS", "Opt OptTS"))
+                self.assertEqual(session.calculation, spec)
+
+    def test_save_and_override_transition_state_frequency_job(self):
+        session = Session(calculation=CalculationSpec(job_type="OPT_TS_FREQ", numerical_frequency=True))
+        with TemporaryDirectory() as tmp:
+            project, output = Path(tmp, "ts.oview.json"), Path(tmp, "ts.inp")
+            save_project(session, project)
+            payload = json.loads(project.read_text())
+            self.assertEqual(payload["schema_version"], 20)
+            self.assertEqual(load_project(project).calculation, session.calculation)
+            self.assertEqual(main(["preview", str(project), "--job", "OPT_TS", "-o", str(output)]), 0)
+            self.assertIn(" OptTS\n", output.read_text())
+            payload["schema_version"] = 19
+            del payload["calculation"]["numerical_frequency"]
+            project.write_text(json.dumps(payload))
+            with self.assertRaisesRegex(ValueError, "schema 20"):
+                load_project(project)
+
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
@@ -327,6 +361,28 @@ class PreviewWidgetTests(unittest.TestCase):
         self.assertEqual((w.pno_preset.currentData(), w.scf_convergence.currentData()), ("TightPNO", "TightSCF"))
         w.pno_preset.setCurrentIndex(w.pno_preset.findData("LoosePNO"))
         self.assertIn(" LoosePNO TightSCF SP\n", editor.toPlainText())
+
+    def test_input_task_menu_and_preview_support_transition_state_frequencies(self):
+        w, editor = self.window, self.editor
+        w.job.setCurrentIndex(w.job.findData("OPT_TS"))
+        w.opt_convergence.setCurrentIndex(w.opt_convergence.findData("TightOpt"))
+        w.job.setCurrentIndex(w.job.findData("OPT_TS_FREQ"))
+        self.assertIn(" OptTS TightOpt Freq\n", editor.toPlainText())
+        self.assertIn(("geom", "HESS_Modification"), w.block_options.options)
+        self.assertIn(("freq", "ProjectTR"), w.block_options.options)
+        editor.setFocus()
+        editor.setPlainText(editor.toPlainText().replace(" Freq\n", " NumFreq\n"))
+        QTest.keyClick(editor, Qt.Key.Key_Tab)
+        self.app.processEvents()
+        self.assertEqual(w.job.currentData(), "OPT_TS_FREQ")
+        self.assertTrue(w.method_form.isRowVisible(w.method_hint))
+        self.assertIn(("freq", "Increment"), w.block_options.options)
+        w.cores.setValue(4)
+        self.assertIn(" OptTS TightOpt NumFreq\n", editor.toPlainText())
+        w.job.setCurrentIndex(w.job.findData("OPT_TS"))
+        self.assertIn(" OptTS TightOpt\n", editor.toPlainText())
+        self.assertFalse(w.method_form.isRowVisible(w.method_hint))
+        self.assertTrue(w.export_button.isEnabled())
 
     def test_input_tab_and_block_controls_agree_on_print_and_autostart(self):
         w, editor = self.window, self.editor

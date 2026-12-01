@@ -225,7 +225,7 @@ def _camera(view, args):
 
 
 def _configure_window(window, args, *, already_open=False):
-    from orcaview.application.structure_import import OpenedTrajectory
+    from orcaview.application.structure_import import OpenedTrajectory, open_file_format
     from orcaview.cli_io import load_session
 
     page = {"input": window.input_page, "design": window.design_panel, "result": window.foundation_panel,
@@ -233,15 +233,15 @@ def _configure_window(window, args, *, already_open=False):
     selected_result = args.dataset is not None or args.snapshot is not None
     if selected_result and (not args.input or args.workspace not in (None, "result")):
         raise ValueError("To select a result, open an input file in the Result workspace")
-    from orcaview.orca.orbital_files import ORCA_ORBITAL_SUFFIXES
-
     if args.input and not already_open:
         path = Path(args.input)
-        if path.suffix.lower() in ORCA_ORBITAL_SUFFIXES and not args.screenshot:
+        fmt = open_file_format(path.expanduser())
+        if fmt == "orca-gbw" and not args.screenshot:
             from PySide6.QtCore import QTimer
             QTimer.singleShot(0, lambda: window.open_gbw(path, lambda: _configure_window(window, args, already_open=True)))
             return
-        session = load_session(path, finite=args.finite, calculation=window.default_calculation, allow_trajectory=True)
+        default = None if fmt == "orca-output" else window.default_calculation
+        session = load_session(path, finite=args.finite, calculation=default, allow_trajectory=True)
         if isinstance(session, OpenedTrajectory):
             if selected_result:
                 raise ValueError("An XYZ trajectory has frames but no calculated datasets.")
@@ -251,7 +251,7 @@ def _configure_window(window, args, *, already_open=False):
             settings, colors = _appearance(args, window.appearance_store)
             dialog.preview.viewport.set_appearance(settings, colors)
             return
-        project = str(path) if path.suffix.lower() == ".json" else None
+        project = str(path) if fmt == "orcaview-project" else None
         if project is None and session.log_report is not None and not session.molecule.atoms:
             if selected_result:
                 raise ValueError("This log contains no bound molecular dataset or geometry")

@@ -16,7 +16,11 @@ from .elements import ATOMIC_NUMBERS
 
 
 ORDINARY_JOBS = ("SP", "OPT", "FREQ", "OPT_FREQ")
-PATH_JOBS = ("OPT_TS", "IRC")
+MINIMUM_OPTIMIZATION_JOBS = ("OPT", "OPT_FREQ")
+TS_OPTIMIZATION_JOBS = ("OPT_TS", "OPT_TS_FREQ")
+OPTIMIZATION_JOBS = MINIMUM_OPTIMIZATION_JOBS + TS_OPTIMIZATION_JOBS
+FREQUENCY_JOBS = ("FREQ", "OPT_FREQ", "OPT_TS_FREQ")
+PATH_JOBS = TS_OPTIMIZATION_JOBS + ("IRC",)
 ALL_JOBS = ORDINARY_JOBS + PATH_JOBS
 # ORCA 6.1, Tables 4.1/4.2 (optimization) and §§3.9/3.10 (local correlation).
 OPT_CONVERGENCE = ("LooseOpt", "NormalOpt", "TightOpt", "VeryTightOpt")
@@ -24,11 +28,11 @@ PNO_PRESETS = ("LoosePNO", "NormalPNO", "TightPNO")
 
 
 def opt_convergence_options(job):
-    if job in ("OPT", "OPT_FREQ"):
+    if job in MINIMUM_OPTIMIZATION_JOBS:
         # In ORCA 6.1.1 an explicit Opt alongside TightOpt changes the default
         # SCF thresholds compared with TightOpt alone. Preserve both spellings.
         return ("Auto", *OPT_CONVERGENCE, *("Opt " + level for level in OPT_CONVERGENCE))
-    if job == "OPT_TS":
+    if job in TS_OPTIMIZATION_JOBS:
         return ("Auto", *OPT_CONVERGENCE)
     return ("Auto",)
 
@@ -76,15 +80,15 @@ class MethodPreset:
         words.extend(basis_keywords)
         if job == "SP":
             words.append("SP")
-        if job == "OPT_TS":
+        if job in TS_OPTIMIZATION_JOBS:
             words.append("OptTS")
             if opt_convergence != "Auto":
                 words.append(opt_convergence)
         if job == "IRC":
             words.append("IRC")
-        if job in ("OPT", "OPT_FREQ"):
+        if job in MINIMUM_OPTIMIZATION_JOBS:
             words.append("Opt" if opt_convergence == "Auto" else opt_convergence)
-        if job in ("FREQ", "OPT_FREQ"):
+        if job in FREQUENCY_JOBS:
             words.append("NumFreq" if self.uses_numerical_frequencies or numerical_frequency else "Freq")
         return " ".join(words)
 
@@ -92,13 +96,14 @@ class MethodPreset:
 # basis assignment, supported jobs and frequency differentiation
 _PROFILES = {
     "standard": ("orbital", ALL_JOBS, False),
-    "dft-d": ("orbital", ORDINARY_JOBS, False),
+    "dft-d": ("orbital", ORDINARY_JOBS + TS_OPTIMIZATION_JOBS, False),
     "numeric-freq": ("orbital", ORDINARY_JOBS, True),
     "double-hybrid": ("correlation", ORDINARY_JOBS, True),
     "mp2-aux": ("correlation", ORDINARY_JOBS, True),
     "sp": ("orbital", ("SP",), False),
     "sp-aux": ("correlation", ("SP",), False),
     "fixed": ("fixed", ORDINARY_JOBS, False),
+    "fixed-ts": ("fixed", ORDINARY_JOBS + TS_OPTIMIZATION_JOBS, False),
     "fixed-sp": ("fixed", ("SP",), False),
     "semiempirical": ("semiempirical", ORDINARY_JOBS, True),
     "semiempirical-sp": ("semiempirical", ("SP",), False),

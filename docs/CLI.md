@@ -1,6 +1,6 @@
 # OrcaView 命令行与批处理
 
-以下命令适用于 OrcaView 0.1.0a81。在仓库的虚拟环境中使用 `orcaview`，Linux 便携包使用解压目录中的 `./OrcaView`，macOS 应用使用 `/path/to/OrcaView.app/Contents/MacOS/OrcaView`，Windows 便携包使用 `OrcaView.exe`。运行 `orcaview --help` 查看入口，子命令均支持 `--help`。
+以下命令适用于 OrcaView 0.1.0a91。在仓库的虚拟环境中使用 `orcaview`，Linux 便携包使用解压目录中的 `./OrcaView`，macOS 应用使用 `/path/to/OrcaView.app/Contents/MacOS/OrcaView`，Windows 便携包使用 `OrcaView.exe`。运行 `orcaview --help` 查看入口，子命令均支持 `--help`。
 
 ## 新任务的核数和内存
 
@@ -40,13 +40,15 @@
 | 在桌面打开指定文件或静默截取工作区 | `gui water.xyz --workspace design`、`gui water.xyz --workspace input --screenshot window.png` |
 | 更改元素配色、模型、原子尺寸、键粗细、成键距离 | `settings appearance` 与 `render`，见下文 |
 | 语言、语言包目录 | `settings language --directory /path/to/language-packs --locale zh-Hans` |
-| 检查更新、下载、安装或替换当前安装 | `update check`、`update download DIR`、`update install DIR`、`update replace-current`。便携版替换当前运行目录时返回后台安装状态及错误日志位置。 |
+| 检查更新、下载、安装或替换当前安装 | `update check`、`update download DIR`、`update install DIR`、`update replace-current`。替换后原安装路径中只有新版文件，请将项目另存到安装目录以外。便携版替换当前运行目录时返回后台安装状态及错误日志位置。 |
 
 只有显式加上 `--finite` 才会将周期性输入作为有限结构导入。读取项目时沿用保存的计算设置，命令行传入的选项覆盖相应字段。可使用 `--reset-calculation` 从默认值开始，`--clear-blocks` 清除已保存的输入块覆盖项。运行计算按作业建立独立目录，可用 `--timeout` 限时或 Ctrl-C 取消。
 
 `--edit-input` 接受一个含内嵌 `* xyz` 坐标段的单任务输入，传 `-` 可从标准输入读取。桌面预览和 `preview`、`project`、`run` 使用相同的解析器。程序先应用文本，再应用单独传入的参数，例如 `--cores 8`。未声明的核数和内存采用新任务默认值。格式化会统一空格、块缩进和坐标小数位，自定义注释集中在文件开头。无法映射到参数面板的指令会报告错误，独立原生输入编辑器可保存这类文本。
 
 例如，`orcaview preview water.xyz --job OPT_FREQ --method B3LYP-D4 --solvation SMD --solvent water` 生成 `Opt Freq`。RI-MP2 气相任务的优化加频率生成 `Opt NumFreq`。两者与桌面预览共用频率规则。[ORCA 6.1.1 振动频率](https://orca-manual.mpi-muelheim.mpg.de/contents/structurereactivity/frequencies.html)
+
+`orcaview preview ts-guess.xyz --job OPT_TS_FREQ --method r2SCAN-3c --set geom.Calc_Hess=true` 生成 `OptTS Freq`，在过渡态优化后计算频率。桌面输入栏可选择 **过渡态优化 + 频率**，也可在预览中编辑为 `OptTS NumFreq`。[ORCA 过渡态优化教程](https://www.faccts.de/docs/orca/6.1/tutorials/react/tsopt.html)
 
 ## 外观与静默出图
 

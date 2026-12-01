@@ -97,6 +97,8 @@ class _LogTableModel(QAbstractTableModel):
 
 class FoundationPanel(QWidget):
     design_requested = Signal(object)
+    frame_requested = Signal(object)
+    log_input_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -145,7 +147,10 @@ class FoundationPanel(QWidget):
         self.modes_button = QPushButton(tr("Vibrational modes…"))
         self.modes_button.setObjectName("vibrationalModes")
         self.modes_button.clicked.connect(lambda: self._open_modes())
-        for button in (self.curve_button, self.irc_button, self.neb_button, self.modes_button):
+        self.log_input_button = QPushButton(tr("Log input settings…"))
+        self.log_input_button.setObjectName("logInputSettings")
+        self.log_input_button.clicked.connect(lambda: self.log_input_requested.emit())
+        for button in (self.curve_button, self.irc_button, self.neb_button, self.modes_button, self.log_input_button):
             header.addWidget(button)
             button.hide()
         layout.addLayout(header)
@@ -347,6 +352,10 @@ class FoundationPanel(QWidget):
     def showing_independent_log(self):
         return self._standalone
 
+    @property
+    def log_report(self):
+        return self._report
+
     def set_preview_appearance(self, settings, colors):
         self._preview_appearance = settings, colors
         if self._mode_dialog is not None:
@@ -370,12 +379,15 @@ class FoundationPanel(QWidget):
         self.irc_button.hide()
         self.neb_button.hide()
         self.modes_button.hide()
+        self.log_input_button.hide()
 
     def _open_curve(self):
         if not self._opt_runs:
             return
         if self._curve_dialog is None:
-            self._curve_dialog = OptimizationCurveDialog(self._opt_runs, self, frames=self._report.optimization_frames)
+            self._curve_dialog = OptimizationCurveDialog(self._opt_runs, self, frames=self._report.optimization_frames,
+                                                         source=self._report.source)
+            self._curve_dialog.preview.frame_requested.connect(self.frame_requested.emit)
             if self._preview_appearance is not None:
                 self._curve_dialog.preview.viewport.set_appearance(*self._preview_appearance)
         self._curve_dialog.show()
@@ -386,7 +398,8 @@ class FoundationPanel(QWidget):
         if not self._report or not self._report.irc_paths:
             return
         if self._irc_dialog is None:
-            self._irc_dialog = IrcDialog(self._report.irc_paths, self)
+            self._irc_dialog = IrcDialog(self._report.irc_paths, self, source=self._report.source)
+            self._irc_dialog.preview.frame_requested.connect(self.frame_requested.emit)
             if self._preview_appearance is not None:
                 self._irc_dialog.preview.viewport.set_appearance(*self._preview_appearance)
         self._irc_dialog.show()
@@ -397,7 +410,9 @@ class FoundationPanel(QWidget):
         if not self._report or not self._report.neb_paths:
             return
         if self._neb_dialog is None:
-            self._neb_dialog = NebDialog(self._report.neb_paths, self, source_name=log_filename(self._report))
+            self._neb_dialog = NebDialog(self._report.neb_paths, self, source_name=log_filename(self._report),
+                                         source=self._report.source)
+            self._neb_dialog.preview.frame_requested.connect(self.frame_requested.emit)
             if self._preview_appearance is not None:
                 self._neb_dialog.preview.viewport.set_appearance(*self._preview_appearance)
         self._neb_dialog.show()
@@ -469,6 +484,7 @@ class FoundationPanel(QWidget):
         self.curve_button.setVisible(bool(self._opt_runs))
         self.irc_button.setVisible(bool(report and report.irc_paths))
         self.neb_button.setVisible(bool(report and report.neb_paths))
+        self.log_input_button.setVisible(bool(report and report.input_settings))
         modes = report.normal_modes if report else ()
         has_frequencies = bool(report and any(t.kind in ("vibrations", "ir", "raman") for t in report.spectra))
         self.modes_button.setVisible(bool(modes) or has_frequencies)

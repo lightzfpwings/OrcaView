@@ -35,7 +35,7 @@ def _read_trajectory(log, name):
     try:
         file, raw = _read_sibling(log, name)
         allxyz = file.suffix.lower() == ".allxyz"
-        frames = read_xyz_frames(raw, file.stem, separator=">" if allxyz else None)
+        frames = read_xyz_frames(raw, file.stem)
         owner = file.stem.removesuffix("_trj")
         # The final refined TS XYZ uses the primary job name in its comment.
         owners = (owner, owner.removesuffix("_NEB-TS_converged"))

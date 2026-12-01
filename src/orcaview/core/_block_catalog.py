@@ -12,7 +12,10 @@ from ._advanced_methods import CBS_PROTOCOLS
 from ._dft_methods import DFT_METHOD_GROUPS, DLPNO_DOUBLE_HYBRIDS, EXTRA_DFT_GROUPS
 from ._state_catalog import CASDFT_METHODS, DOUBLE_HYBRID_RESPONSE
 from .block_options import BlockOverride
-from .methods import DISPERSION_RECIPES, METHODS, frozen_core_options
+from .methods import (
+    DISPERSION_RECIPES, FREQUENCY_JOBS, METHODS, MINIMUM_OPTIMIZATION_JOBS, TS_OPTIMIZATION_JOBS,
+    frozen_core_options,
+)
 
 
 @dataclass(frozen=True)
@@ -215,9 +218,11 @@ _NUMFREQ_KEYS = tuple(option.key for option in NUMERICAL_FREQUENCY_OPTIONS)
 def uses_numerical_frequencies(spec):
     if METHODS[spec.method].uses_numerical_frequencies:
         return True
+    if spec.job_type not in FREQUENCY_JOBS:
+        return False
     # A project that explicitly configures displaced gradients requests NumFreq.
     # Common %freq settings such as ProjectTR apply to either Hessian.
-    return spec.job_type in ("FREQ", "OPT_FREQ") and any(
+    return spec.numerical_frequency or any(
         isinstance(item, BlockOverride) and item.block == "freq" and item.key in _NUMFREQ_KEYS
         for item in spec.block_options
     )
@@ -226,7 +231,7 @@ def uses_numerical_frequencies(spec):
 def catalog_options(spec):
     preset = METHODS[spec.method]
     has_derivatives = spec.job_type != "SP"
-    has_frequency = spec.job_type in ("FREQ", "OPT_FREQ")
+    has_frequency = spec.job_type in FREQUENCY_JOBS
     numerical = uses_numerical_frequencies(spec)
     options = list(SIMPLE_INPUT_CONTROLS)
     if spec.method.startswith("Native-"):
@@ -280,9 +285,9 @@ def catalog_options(spec):
                 if mp2_response:
                     options.append(BlockOption("method", "Z_GridX_RHS", "SCF grid for the MP2 Z-vector right-hand side", "int", 1, 3))
 
-    if spec.job_type in ("OPT", "OPT_FREQ"):
+    if spec.job_type in MINIMUM_OPTIMIZATION_JOBS:
         options.extend(_GEOM)
-    elif spec.job_type == "OPT_TS":
+    elif spec.job_type in TS_OPTIMIZATION_JOBS:
         options.extend(_GEOM_TS)
     if has_frequency:
         options.extend(_FREQ)
@@ -345,7 +350,7 @@ def validate_common_combinations(spec, values):
         raise ValueError("Extra redundant internal bonds require redundant internal coordinates")
     if geom.get("AddExtraBonds") is False and any(k in geom for k in bond_limits):
         raise ValueError("The extra bond distance threshold requires AddExtraBonds")
-    default_update = "Bofill" if spec.job_type == "OPT_TS" else "BFGS"
+    default_update = "Bofill" if spec.job_type in TS_OPTIMIZATION_JOBS else "BFGS"
     if geom.get("Update", default_update) != "BFGS" and any(k in geom for k in ("NResetHess", "NStepsInResetHess")):
         raise ValueError("Model Hessian rebuild interval and history length apply only to BFGS updates")
     if geom.get("optimizeHydrogens") and geom.get("freezeHydrogens"):
@@ -359,5 +364,5 @@ def validate_common_combinations(spec, values):
     if "NumHess" in geom and not (geom.get("Calc_Hess") or "Recalc_Hess" in geom):
         raise ValueError("NumHess requires Calc_Hess or Recalc_Hess")
     if (geom.get("Calc_Hess") or "Recalc_Hess" in geom) and geom.get("NumHess") is not True:
-        if uses_numerical_frequencies(spec):
+        if METHODS[spec.method].uses_numerical_frequencies:
             raise ValueError("For this method, the optimization Hessian requires %geom NumHess true")

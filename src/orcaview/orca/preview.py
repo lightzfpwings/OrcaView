@@ -16,7 +16,9 @@ from ._preview_deck import CONTROL_WORDS, edited_geometry, read_deck, template_f
 from .input import method_input, render_input
 
 
-_JOBS = {"sp": "SP", "opt": "OPT", "freq": "FREQ", "numfreq": "FREQ", "optts": "OPT_TS", "irc": "IRC"}
+_JOBS = {"sp": "SP", "opt": "OPT", "freq": "FREQ", "anfreq": "FREQ", "numfreq": "FREQ",
+         "optts": "OPT_TS", "irc": "IRC"}
+_FREQ_KEYWORDS = {"freq", "anfreq", "numfreq"}
 _SLOTS = {"aux_j": "auxj", "aux_jk": "auxjk", "aux_c": "auxc", "cabs": "cabs"}
 
 
@@ -43,8 +45,12 @@ def _job(words):
         return "SP"
     if len(jobs) == 1:
         return _JOBS[next(iter(jobs))]
-    if jobs in ({"opt", "freq"}, {"opt", "numfreq"}):
-        return "OPT_FREQ"
+    if len(jobs) == 2 and len(jobs & _FREQ_KEYWORDS) == 1:
+        optimization = jobs - _FREQ_KEYWORDS
+        if optimization == {"opt"}:
+            return "OPT_FREQ"
+        if optimization == {"optts"}:
+            return "OPT_TS_FREQ"
     raise ValueError("Conflicting job keywords: " + ", ".join(sorted(jobs)))
 
 
@@ -138,7 +144,7 @@ def _options(spec, base, words, fields):
     numerical = tuple(BlockOverride(o.block, o.key, parse_option_value(o, fields["freq", o.key.casefold()]))
                       for o in NUMERICAL_FREQUENCY_OPTIONS if ("freq", o.key.casefold()) in fields)
     if numerical:
-        spec = replace(spec, block_options=numerical)
+        spec = replace(spec, block_options=numerical, numerical_frequency=False)
     catalog = {(item.block.casefold(), item.key.casefold()): item for item in available_options(spec)}
     overrides = []
     for key, value in tuple(fields.items()):
@@ -208,17 +214,20 @@ def parse_preview(text, molecule, base):
         if set(original.words) == set(deck.words) and original.fields == deck.fields:
             return molecule, mapping, previous, previous_text
     candidates = _method_candidates(words, fields, base, job, molecule.multiplicity)
+    frequency = _FREQ_KEYWORDS.intersection(deck.words)
     error = None
     first_match = None
     for _, _, spec, route, template in candidates:
         try:
-            spec = _options(replace(spec, **common), base, words - route,
+            numerical = "numfreq" in frequency and not METHODS[spec.method].uses_numerical_frequencies
+            spec = _options(replace(spec, numerical_frequency=numerical, **common), base, words - route,
                             {k: v for k, v in fields.items() if k not in template})
             normalized = render_input(molecule, spec)
             rendered_words = next(line.casefold().split() for line in normalized.splitlines() if line.startswith("!"))
-            for keyword in ("freq", "numfreq"):
-                if keyword in deck.words and keyword not in rendered_words:
-                    raise ValueError(f"The selected settings require {'NumFreq' if keyword == 'freq' else 'Freq'}")
+            if frequency:
+                expected = "NumFreq" if "numfreq" in frequency else "Freq"
+                if expected.casefold() not in rendered_words:
+                    raise ValueError(f"The selected settings require {'Freq' if expected == 'NumFreq' else 'NumFreq'}")
         except ValueError as exc:
             if error is None:
                 error = exc

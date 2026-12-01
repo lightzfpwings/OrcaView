@@ -1,6 +1,6 @@
 """Open structure files into independent molecular documents; no Qt dependencies."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from concurrent.futures import CancelledError
 import json
 import os
@@ -14,7 +14,7 @@ from orcaview import __version__
 from orcaview.application.document import MoleculeDocument
 from orcaview.application.session import Session
 from orcaview.core.provenance import ArtifactRef, Provenance
-from orcaview.io.babel_structure import BABEL_FORMATS, XYZFrame, read_babel_structure, read_xyz_frames
+from orcaview.io.babel_structure import BABEL_FORMATS, XYZFrame, has_xyz_header, read_babel_structure, read_xyz_frames
 from orcaview.io.cube import CubeData, read_cube
 from orcaview.io.molden_orbitals import MoldenOrbitals, read_molden_orbitals
 from orcaview.io.nwchem_input import read_nwchem_input
@@ -23,25 +23,22 @@ from orcaview.io.quantum_structure import QUANTUM_FORMATS, read_quantum_structur
 from orcaview.io.structure_record import PeriodicStructureError, StructureRecord
 from orcaview.orca.gbw import file_state, publish_molden, run_converter
 from orcaview.orca.gbw_molden import has_builtin_layout
-from orcaview.orca.irc_trajectories import IRC_TRAJECTORY_SUFFIXES
 from orcaview.orca.orbital_files import ORCA_ORBITAL_SUFFIXES, molden_destination, orbital_kind
 from orcaview.preferences import read_preferences
 
 
 _EXTRA_FORMATS = {".qcin": "qchem-input", ".in": "qchem-input", ".input": "quantum-input", ".nw": "nwchem-input",
                   ".nwi": "nwchem-input", **dict.fromkeys(ORCA_ORBITAL_SUFFIXES, "orca-gbw"),
-                  ".cube": "gaussian-cube", ".cub": "gaussian-cube", ".trj": "xyz-trajectory",
-                  ".allxyz": "xyz-trajectory"}
+                  ".cube": "gaussian-cube", ".cub": "gaussian-cube", ".trj": "xyz", ".allxyz": "xyz"}
 _FORMATS = {**BABEL_FORMATS, **QUANTUM_FORMATS, **_EXTRA_FORMATS}
 _WAVEFUNCTION = {"molden", "gaussian-fchk", "wfn", "wfx", "mwfn", "orca-gbw"}
-_ORCA_TRAJECTORY_SUFFIXES = (tuple(suffix.lower() for suffix in IRC_TRAJECTORY_SUFFIXES.values())
-                             + ("_mep_trj.xyz", "_mep_all_trj.xyz", "_initial_path_trj.xyz"))
+_FILE_PROBE_BYTES = 64 * 1024
 
 
 def structure_format(path, raw=None):
     name = path.name.lower()
-    if name.endswith(_ORCA_TRAJECTORY_SUFFIXES):
-        return "xyz-trajectory"
+    if raw is not None and has_xyz_header(raw[:_FILE_PROBE_BYTES]):
+        return "xyz"
     if name in _FORMATS:
         return _FORMATS[name]
     for suffix in sorted(_FORMATS, key=len, reverse=True):
@@ -64,8 +61,13 @@ def structure_format(path, raw=None):
     raise ValueError(f"Unsupported file type: {path.name}")
 
 
-def open_file_format(path):
-    """Identify a document by name before choosing its reader."""
+def open_file_format(path, raw=None):
+    """Recognize XYZ by its content before using the filename for other readers."""
+    if raw is None and path.is_file():
+        with path.open("rb") as stream:
+            raw = stream.read(_FILE_PROBE_BYTES)
+    if raw is not None and has_xyz_header(raw[:_FILE_PROBE_BYTES]):
+        return "xyz"
     suffix = path.suffix.lower()
     if suffix == ".json":
         return "orcaview-project"
@@ -76,7 +78,7 @@ def open_file_format(path):
     except ValueError:
         # A symbolic link can have a name without the target's suffix.
         if path.is_symlink() and path.is_file():
-            return open_file_format(path.resolve())
+            return open_file_format(path.resolve(), raw)
         raise
 
 
@@ -87,7 +89,7 @@ def open_file_filters(translate=str):
     structure = patterns(BABEL_FORMATS)
     inputs = patterns(key for key, value in _FORMATS.items()
                       if key not in BABEL_FORMATS and value not in _WAVEFUNCTION
-                      and value not in {"gaussian-cube", "xyz-trajectory"})
+                      and value not in {"gaussian-cube", "xyz"})
     waves = patterns(key for key, value in _FORMATS.items() if value in _WAVEFUNCTION)
     cubes = patterns(key for key, value in _FORMATS.items() if value == "gaussian-cube")
     groups = (("Supported files", f"{structure} *.trj *.allxyz {inputs} {waves} {cubes} *.out *.log *.oview.json *.json"),
@@ -107,6 +109,7 @@ class PeriodicFile:
 @dataclass(frozen=True)
 class OpenedTrajectory:
     frames: tuple[XYZFrame, ...]
+    source: ArtifactRef = field(compare=False)
 
 
 @dataclass(frozen=True)
@@ -304,11 +307,10 @@ def read_structure_file(path, confirmation=None, cancel=None):
         return OpenedStructure(record, ArtifactRef.from_bytes(raw, fmt, str(path)), cube_grid=cube)
     strip_cell = confirmation is not None
     try:
-        if fmt in ("xyz", "xyz-trajectory"):
-            frames = read_xyz_frames(raw, path.stem, remove_periodicity=strip_cell, cancel=cancel,
-                                     separator=">" if path.suffix.lower() == ".allxyz" else None)
-            if len(frames) > 1 or fmt == "xyz-trajectory":
-                return OpenedTrajectory(frames)
+        if fmt == "xyz":
+            frames = read_xyz_frames(raw, path.stem, remove_periodicity=strip_cell, cancel=cancel)
+            if len(frames) > 1:
+                return OpenedTrajectory(frames, ArtifactRef.from_bytes(raw, "xyz-trajectory", str(path)))
             record = frames[0].record
         elif fmt in BABEL_FORMATS.values():
             record = read_babel_structure(raw, path.stem, fmt, remove_periodicity=strip_cell)

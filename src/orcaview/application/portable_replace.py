@@ -1,4 +1,4 @@
-"""Replace the managed contents of a portable installation, also as a standalone helper."""
+"""Replace a portable installation directory, also as a standalone helper."""
 
 from contextlib import contextmanager
 import hashlib
@@ -7,17 +7,16 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
-from uuid import uuid4
 import zipfile
 
 
 MANIFEST = Path("python/orcaview-files.json")
 _BACKUP_MARK = ".orcaview-previous.json"
-_BACKUP_EXE_DIGEST = ".orcaview-previous-exe.sha256"
 _MIGRATED_EXAMPLES = ".orcaview-example-folders-v1"
 _EXAMPLE_CATEGORIES = (("crystal.cif", "Structure-import"), ("water-wb97m2.inp", "ORCA-inputs"))
 
@@ -95,6 +94,20 @@ def fingerprint(root, windows):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
 
 
+def check_replace_directory(target):
+    """A launcher copied into a shared directory does not own that directory."""
+    target = target.resolve()
+    home = Path.home().resolve()
+    shared = [home / name for name in ("Desktop", "Documents", "Downloads", "Applications")]
+    shared.extend((Path(tempfile.gettempdir()), Path("/Applications")))
+    if os.name == "nt":
+        shared.extend(Path(os.environ[key]) for key in
+                      ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "PUBLIC") if os.environ.get(key))
+    if (target == home or target in home.parents or os.path.ismount(target)
+            or any(target == path.resolve() for path in shared)):
+        raise ValueError("Use a dedicated OrcaView installation folder for in-place updates.")
+
+
 def _manifest(root):
     file = root / MANIFEST
     if _linked(root / "python") or not _real_file(file):
@@ -157,21 +170,42 @@ def _copy_custom(old, new, root, inventory, *, examples):
 
 @contextmanager
 def _exclusive(target, *, wait=False):
-    lock = target.with_name("." + target.name + ".update-lock")
-    if _linked(lock):
-        raise OSError("The update lock path is invalid.")
-    with lock.open("a+b") as stream:
-        if os.name == "nt":
-            import msvcrt
-            if not stream.tell():
-                stream.write(b"0")
-                stream.flush()
-            stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield  # Closing the file releases the OS lock even if the helper dies.
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+        kernel.CreateMutexW.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.ReleaseMutex.argtypes = (wintypes.HANDLE,)
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        key = hashlib.sha256(os.fsencode(os.path.normcase(str(target)))).hexdigest()
+        handle = kernel.CreateMutexW(None, False, "Local\\OrcaView-update-" + key)
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            result = kernel.WaitForSingleObject(handle, 10_000 if wait else 0)
+            if result == 0x102:  # WAIT_TIMEOUT
+                raise OSError("Another OrcaView update is in progress.")
+            if result not in (0, 0x80):  # WAIT_OBJECT_0 or WAIT_ABANDONED both acquire the lock.
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                yield
+            finally:
+                kernel.ReleaseMutex(handle)
+        finally:
+            kernel.CloseHandle(handle)
+    else:
+        import fcntl
+
+        fd = os.open(target.parent, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(fd)
 
 
 def _move(source, destination):
@@ -187,121 +221,48 @@ def _move(source, destination):
             time.sleep(.2)
 
 
-def _retire_backup(previous, target, windows=True):
-    """Drop only pristine managed files; preserve local changes in an older backup."""
-    inventory = windows_inventory(previous) if windows else None
-    exe_digest = previous / _BACKUP_EXE_DIGEST
-    if inventory is not None and _real_file(exe_digest):
-        inventory["OrcaView.exe"] = exe_digest.read_text(encoding="ascii")
-        exe_digest.unlink()
-    if inventory is None:
-        inventory = _manifest(previous)
-    if inventory:
-        # Only visit real directories. A user-created junction or symlink
-        # must never turn this cleanup into a traversal outside the backup.
-        def prune(directory):
-            for path in directory.iterdir():
-                key = path.relative_to(previous).as_posix()
-                if _linked(path):
-                    if key in ("python/bin/python", "python/bin/python3") and path.is_symlink():
-                        other = target / key
-                        if other.is_symlink() and os.readlink(path) == os.readlink(other):
-                            path.unlink()
-                elif path.is_dir():
-                    prune(path)
-                    if not any(path.iterdir()):
-                        path.rmdir()
-                elif path.is_file():
-                    expected = inventory.get(key)
-                    if key == MANIFEST.as_posix() or (expected and _digest(path) == expected):
-                        path.unlink()
+def _remove_update_workspace(work):
+    def retry(function, filename, error):
+        if (os.name == "nt" and function in (os.unlink, os.rmdir) and isinstance(error[1], PermissionError)
+                and not _linked(Path(filename))):
+            os.chmod(filename, stat.S_IWRITE)
+            function(filename)
+        else:
+            raise error[1]
 
-        prune(previous)
-    done = previous / _MIGRATED_EXAMPLES
-    if _real_file(done) and done.read_bytes() == b"1":
-        done.unlink()
-    (previous / _BACKUP_MARK).unlink(missing_ok=True)
-    if any(previous.iterdir()):
-        retained = target.with_name(target.name + ".previous-preserved-" + uuid4().hex[:10])
-        _move(previous, retained)
-    else:
-        previous.rmdir()
+    shutil.rmtree(work, onerror=retry)
 
 
-def activate(staged, target, backup, windows, expected, *, relaunch=False):
-    """Swap only managed entries. Current documents beside the application stay in place."""
+def activate(staged, target, windows, expected, *, relaunch=False):
+    """Replace the complete install with the verified directory on the same filesystem."""
     work = staged.parent
     launcher = "OrcaView.exe" if windows else "OrcaView"
+    saved = work / "previous"
+    check_replace_directory(target)
+    if not valid_workdir(work, target) or not installation(staged, windows) or os.path.lexists(saved):
+        raise ValueError("The portable package contents are invalid.")
     with _exclusive(target):
         if not installation(target, windows) or fingerprint(target, windows) != expected:
             raise ValueError("The installation has changed. Check for updates again.")
-        if os.path.lexists(backup):
-            mark = backup / _BACKUP_MARK
-            if (_linked(backup) or not _real_file(mark)
-                    or json.loads(mark.read_text(encoding="utf-8")) != str(target)):
-                raise ValueError(f"The backup path is already in use: {backup}")
-        inventory = windows_inventory(target) if windows else None
-        old_flat = inventory is not None
-        if inventory is None:
-            inventory = _manifest(target)
-        new_flat = windows and windows_inventory(staged) is not None
-        names = [launcher]
-        if not old_flat or not new_flat:
-            names.append("python")
-        if old_flat or new_flat:
-            names.append("LICENSE")
-        if not old_flat and not (target / MANIFEST).exists():
-            names.extend(["ThirdParty", "LICENSE.txt"] + (["OrcaView-cli.exe"] if windows else []))
-        old_examples = "Examples" if old_flat or any(key.startswith("Examples/") for key in inventory) else _LEGACY_EXAMPLES
-        examples = "Examples" if (staged / "Examples").is_dir() else _LEGACY_EXAMPLES
-        names.extend(dict.fromkeys((old_examples, examples)))
-        for name in names:
-            if name not in ("Examples", _LEGACY_EXAMPLES, "python"):
-                continue
-            old = target / name
-            new = staged / ("python" if name == "python" else examples)
-            if old.is_dir() and not _linked(old) and new.is_dir():
-                _copy_custom(old, new, target, inventory, examples=name != "python")
-        saved = work / "previous"
-        saved.mkdir()
-        (saved / _BACKUP_MARK).write_text(json.dumps(str(target)), encoding="utf-8")
-        (saved / _MIGRATED_EXAMPLES).write_bytes(b"1")
-        if old_flat:
-            (saved / _BACKUP_EXE_DIGEST).write_text(_digest(target / launcher), encoding="ascii")
-        moved_old, moved_new = [], []
-        prior = work / "prior-backup"
+        _move(target, saved)
+        published = False
         try:
-            for name in names:
-                if os.path.lexists(target / name):
-                    _move(target / name, saved / name)
-                    moved_old.append(name)
-                if os.path.lexists(staged / name):
-                    _move(staged / name, target / name)
-                    moved_new.append(name)
-            if backup.exists():
-                _move(backup, prior)
-            _move(saved, backup)
+            _move(staged, target)
+            published = True
             if relaunch:
                 subprocess.Popen([str(target / launcher)], cwd=target, close_fds=True)
         except BaseException:
-            # If rollback itself fails, leave the original data in 'previous'
-            # for manual recovery. Its directory must never be auto-deleted.
-            if not saved.exists():
-                _move(backup, saved)
-            for name in reversed(moved_new):
-                _move(target / name, staged / name)
-            for name in reversed(moved_old):
-                _move(saved / name, target / name)
-            if prior.exists():
-                _move(prior, backup)
-            shutil.rmtree(saved)
-            raise
-        if prior.exists():
             try:
-                _retire_backup(prior, target, windows)
-            except (OSError, ValueError):
-                # Installation has succeeded; conservatively retain unreadable files.
-                _move(prior, target.with_name(target.name + ".previous-preserved-" + uuid4().hex[:10]))
+                if published:
+                    _move(target, staged)
+                _move(saved, target)
+            except OSError as exc:
+                raise OSError(f"Could not restore the installation. The previous version is at {saved}") from exc
+            raise
+        try:
+            _remove_update_workspace(work)
+        except OSError as exc:
+            raise OSError(f"The new version is installed, but its temporary files could not be removed: {work}") from exc
     return target / launcher
 
 
@@ -342,6 +303,11 @@ def _restore_linux_seed(target, backup, inventory, current):
     if not _real_file(seed) or _digest(seed) != current.get("python/" + seed.name):
         raise ValueError("The bundled examples could not be verified.")
     expected = {key.removeprefix("Examples/"): digest for key, digest in current.items() if key.startswith("Examples/")}
+    if any(Path(name).is_absolute() or ".." in Path(name).parts for name in expected):
+        raise ValueError("The bundled example path is invalid.")
+    if expected and all((dest / name).resolve().is_relative_to(dest) and _real_file(dest / name)
+                        and _digest(dest / name) == digest for name, digest in expected.items()):
+        return False  # A complete stock Examples tree was already installed.
     with tempfile.TemporaryDirectory(prefix=".orcaview-examples-", dir=target) as tmp:
         staged = Path(tmp) / "Examples"
         with zipfile.ZipFile(seed) as archive:
@@ -349,8 +315,6 @@ def _restore_linux_seed(target, backup, inventory, current):
                 raise ValueError("The bundled example inventory is incomplete.")
             for name, digest in expected.items():
                 path = Path(name)
-                if path.is_absolute() or ".." in path.parts:
-                    raise ValueError("The bundled example path is invalid.")
                 data = archive.read(name)
                 if hashlib.sha256(data).hexdigest() != digest:
                     raise ValueError("The bundled example file could not be verified.")
@@ -485,20 +449,19 @@ def _wait_parent(pid, ready):
 def run_helper(plan, pid):
     work = plan.parent
     data = json.loads(plan.read_text(encoding="utf-8"))
-    target, backup = Path(data["target"]), Path(data["backup"])
+    target = Path(data["target"])
     package = data["package"]
     relaunch = data.get("relaunch", True)
     if not (plan.name == "update.json" and valid_workdir(work, target)
             and isinstance(relaunch, bool)
             and package.startswith("OrcaView-") and Path(package).name == package
-            and backup == target.with_name(target.name + ".previous")
             and installation(work / package, data["windows"])):
         raise ValueError("The portable package contents are invalid.")
     try:
         _wait_parent(pid, work / "ready")
-        activate(work / package, target, backup, data["windows"], data["expected"], relaunch=relaunch)
+        activate(work / package, target, data["windows"], data["expected"], relaunch=relaunch)
     except Exception as exc:
-        message = f"OrcaView update failed.\n{exc}\nInstallation: {target}\nBackup: {backup}\nUpdate log: {work}"
+        message = f"OrcaView update needs attention.\n{exc}\nInstallation: {target}\nUpdate log: {work}"
         (work / "update-error.txt").write_text(message, encoding="utf-8")
         if not relaunch:
             return 1
@@ -508,7 +471,6 @@ def run_helper(plan, pid):
         elif shutil.which("notify-send"):
             subprocess.run(["notify-send", "OrcaView", message], check=False)
         return 1
-    shutil.rmtree(work, ignore_errors=True)
     return 0
 
 

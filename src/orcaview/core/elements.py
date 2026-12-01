@@ -7,6 +7,7 @@ _SYMBOLS = (
     "Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og"
 ).split()
 ATOMIC_NUMBERS = {symbol: index + 1 for index, symbol in enumerate(_SYMBOLS)}
+ELEMENT_BY_NUMBER = dict(enumerate(_SYMBOLS, start=1))
 
 # Open Babel 3.2, OBElements::GetVdwRad (angstroms, in atomic-number order).
 # Keep the GUI's space-filling projection independent of the native worker.

@@ -11,7 +11,7 @@ OTHER_METHOD_GROUPS = (
     ("3c composite methods", (
         ("HF-3c", "fixed"),
         ("B97-3c", "fixed"),
-        ("r2SCAN-3c", "fixed"),
+        ("r2SCAN-3c", "fixed-ts"),
         ("PBEh-3c", "fixed"),
         ("B3LYP-3c", "fixed"),
         ("wB97X-3c", "fixed"),

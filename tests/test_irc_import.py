@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from orcaview.application.project import load_project, save_project
-from orcaview.application.structure_import import OpenedTrajectory, read_structure_file
+from orcaview.application.structure_import import OpenedStructure, read_structure_file
 from orcaview.cli_io import load_session
 from orcaview.gui.result_import import read_summary_view
 
@@ -81,7 +81,7 @@ class IrcImportTests(unittest.TestCase):
         self.assertFalse(path.points[0].atoms)
         self.assertEqual(path.points[-1].atoms[1].z, 4)
         self.assertEqual(path.points[-1].trajectory_frame, 1)
-        self.assertIsInstance(read_structure_file(forward), OpenedTrajectory)
+        self.assertIsInstance(read_structure_file(forward), OpenedStructure)
 
     def test_legacy_xyz_needs_exact_named_complete_trajectory(self):
         file = self.folder / "calc_IRC_Full_trj.xyz"

@@ -92,7 +92,7 @@ def open_package(assets, prefix, work):
         raise ValueError(f"Unknown release platform: {sys.platform}")
 
 
-def check_vibration_export(run, binary, examples, work, env):
+def check_vibration_export(run, binary, examples, work, env, version):
     """Run the public launcher without a host encoder, then decode both movies."""
     command_dir = work / "commands"
     command_dir.mkdir()
@@ -114,6 +114,14 @@ def check_vibration_export(run, binary, examples, work, env):
 
     water = examples / "water-opt-freq.out"
     run("project", water, "-o", "water.oview.json")
+    if _version_key(version) >= _version_key("0.1.0a91"):
+        saved = json.loads((work / "water.oview.json").read_text(encoding="utf-8"))
+        echoed, = saved["log_report"]["input_settings"]
+        spec = saved["calculation"]
+        assert echoed["calculation"] == spec and spec["job_type"] == "OPT_FREQ"
+        assert (spec["method"], spec["basis"], spec["cores"], spec["maxcore_mb"]) == ("B3LYP", "def2-SVP", 1, 500)
+        deck = run("preview", "water.oview.json", "--job", "OPT_TS_FREQ", "--set", "geom.Calc_Hess=true")
+        assert " OptTS Freq\n" in deck and "  Calc_Hess true\n" in deck
     points = json.loads(run("results", "water.oview.json", "--optimization"))["runs"][0]["points"]
     assert [p["step"] for p in points] == [1, 2, 3, 4, None] and points[3]["energy"] > points[2]["energy"]
     modes = json.loads(run("results", "water.oview.json", "--normal-modes"))["groups"][0]["modes"]
@@ -220,7 +228,8 @@ def check(assets, version):
             if _version_key(version) >= _version_key("0.1.0a90"):
                 check_path_formats(run, work)
             if _version_key(version) >= _version_key("0.1.0a89"):
-                trajectory = work / "two-frames_trj.xyz"
+                name = "arbitrary.log" if _version_key(version) >= _version_key("0.1.0a91") else "two-frames_trj.xyz"
+                trajectory = work / name
                 trajectory.write_text("2\nFirst frame\nH 0 0 0\nH 0 0 0.7\n"
                                       "2\nSecond frame\nH 0 0 0\nH 0 0 0.9\n", encoding="ascii")
                 image = work / "trajectory.png"
@@ -255,7 +264,7 @@ def check(assets, version):
                 two, three = ((work / f"glycine-{view}.png").read_bytes() for view in ("2d", "3d"))
                 assert two.startswith(b"\x89PNG") and three.startswith(b"\x89PNG") and two != three
             if _version_key(version) >= _version_key("0.1.0a65"):
-                check_vibration_export(run, binary, examples, work, env)
+                check_vibration_export(run, binary, examples, work, env, version)
             if _version_key(version) >= _version_key("0.1.0a63"):
                 dimer = work / "water-dimer.xyz"
                 dimer.write_text("6\nWater dimer\nO 0 0 0\nH .96 0 0\nH -.25 .92 0\n"

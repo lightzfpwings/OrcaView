@@ -22,7 +22,7 @@ def register(sub):
     download.add_argument("directory", type=Path)
     install = commands.add_parser("install", help="Install the verified application into a selected directory")
     install.add_argument("directory", type=Path)
-    replace = commands.add_parser("replace-current", help="Replace this packaged installation without reopening it")
+    replace = commands.add_parser("replace-current", help="Replace this entire installation folder without reopening it")
     for command in (install, replace):
         command.add_argument("--archive", type=Path,
                              help="Reuse a local package after checking it against the official release metadata")
@@ -41,7 +41,7 @@ def _install(asset, archive, action, target):
         except BaseException:
             prepared.discard()
             raise
-        return {"status": "scheduled", "path": str(prepared.target), "backup": str(prepared.backup),
+        return {"status": "scheduled", "path": str(prepared.target),
                 "error_file": str(prepared.staged.parent / "update-error.txt")}
     return {"status": "installed", "path": str(path)}
 

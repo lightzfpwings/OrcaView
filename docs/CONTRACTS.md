@@ -1,6 +1,6 @@
 # OrcaView 当前公开契约
 
-当前代码可读写 schema 1–18。写入时按计算设置、文档历史与日志报告选择能完整表示它们的最早项目格式。各版本新增字段见下文。[原始架构基线](history/design/DESIGN.md)
+当前代码可读写 schema 1–20。写入时按计算设置、文档历史与日志报告选择能完整表示它们的最早项目格式。各版本新增字段见下文。[原始架构基线](history/design/DESIGN.md)
 
 ## 核心对象
 
@@ -19,7 +19,7 @@ schema 4 的计算记录在 schema 3 字段上增加 `integral_approximation, au
 
 schema 5 在计算记录中增加 `block_options` 数组，按 `{"block":"scf","key":"MaxIter","value":250}` 保存每个手动值。内层路径例如 `casscf.CI`，值使用 JSON 原生数值、布尔值或枚举字符串。仅允许目录中与当前方法、作业和近似匹配的字段。同一字段重复赋值、类型错误和已知冲突会拒绝加载或导出。恢复全部默认后，再次保存会选用能表示其余设置的最早格式。
 
-现有任务为 `SP, OPT, FREQ, OPT_FREQ, OPT_TS, IRC`。默认设置为 `B3LYP / def2-SVP / SP / 16 cores / 4096 MB per core`。各方法选用适用的任务子集。频率任务按方法写出 `Freq` 或 `NumFreq`。
+现有任务为 `SP, OPT, FREQ, OPT_FREQ, OPT_TS, OPT_TS_FREQ, IRC`。默认设置为 `B3LYP / def2-SVP / SP / 16 cores / 4096 MB per core`。各方法选用适用的任务子集。频率任务按方法和设置写出 `Freq` 或 `NumFreq`。
 
 ## 文件和应用服务
 
@@ -32,8 +32,8 @@ schema 5 在计算记录中增加 `block_options` 数组，按 `{"block":"scf","
 | `orca.input.render_input(molecule, spec)` | 结构化对象 → ORCA 输入字符串 | 完整基础校验未通过为 `ValueError`；不启动程序 |
 | `orca.output.parse_output(text, job_type='SP')` | 单作业文本 → `OutputSummary` | 未知任务类型为 `ValueError`；缺证据不猜测成功 |
 | `application.session.Session.open_xyz(path)` | 替换当前会话结构 | 先解析后提交；失败保留原分子 |
-| `application.project.save_project(session, path)` | 按文档、设置和报告写 schema 1–14 | 校验后原子替换，失败保留旧文件 |
-| `application.project.load_project(path)` | schema 1–18 JSON → `Session` | 拒绝未知版本、未知字段和失效的内部引用 |
+| `application.project.save_project(session, path)` | 按文档、设置和报告写 schema 1–20 | 校验后原子替换，失败保留旧文件 |
+| `application.project.load_project(path)` | schema 1–20 JSON → `Session` | 拒绝未知版本、未知字段和失效的内部引用 |
 | `application.project.migrate_project(source, destination)` | schema 1 → 新路径的 schema 2，并返回会话 | 目标已存在或写入失败时保留现场 |
 
 XYZ 的空注释行可以保留，但第二行必须存在；每原子仅四列，额外列与多帧输入明确拒绝。XYZ 未提供电子态时保留默认电荷 0、多重度 1，不以启发式替用户选择自旋。因此奇电子几何可以查看，但必须修正电子态后才能导出计算输入。
@@ -154,6 +154,10 @@ schema 16 在 `log_report.optimization_frames` 中保存优化步的原子坐标
 schema 17 在 `log_report.irc_paths` 中保存 IRC 的有符号步号、能量（Eh）、能量源行和有明确标记的过渡态。每步可保存原始坐标（Å）及其来源，即日志坐标表的源行，或轨迹文件的 SHA-256 和帧号。重开时直接读取内嵌坐标。
 
 schema 18 在 `log_report.neb_paths` 中保存 NEB 最终摘要和已记录的各轮迭代，包含各图像的绝对能量（Eh）、相对能量（kcal/mol）、日志源行、攀爬图像和单独精修的过渡态。坐标（Å）可来自日志或经过核对的轨迹帧。`log_report.optimization_frames` 也可引用轨迹文件及帧号。项目保存内嵌坐标、源文件摘要和帧号。
+
+schema 19 在 `log_report.input_settings` 中保存按作业区分的 ORCA 回显输入、源行号、可导入的计算设置和电子态。无法映射到表单的内容仍保存在回显文本中。重开项目时直接显示已保存的内容。
+
+schema 20 可保存 `OPT_TS_FREQ` 作业，对应过渡态优化后计算最终构型的振动频率。`calculation.numerical_frequency` 保存手动选择的 `NumFreq`，旧项目中该字段默认为 `false`。优化阶段的初始 Hessian 仍由 `%geom` 控制。
 
 `OutputSummary` 字段：
 

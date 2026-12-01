@@ -10,7 +10,7 @@ from orcaview.io.babel_structure import read_xyz_frames
 from orcaview.results.optimization import optimization_runs
 from ._native_output import _NUMBER, _finite
 from .log_properties import OptimizationFrame
-from .log_report import job_sections
+from .log_sections import job_sections
 
 
 OPTIMIZATION_TRAJECTORY_SUFFIX = "_trj.xyz"
@@ -86,13 +86,14 @@ def _matches(file, points, geometry, owners, *, named):
     return tuple(OptimizationFrame(line, None, atoms, source, index) for line, index, atoms in additions)
 
 
-def attach_optimization_trajectories(log, lines, report):
+def attach_optimization_trajectories(log, lines, report, *, sections=None):
     """Fill missing cycle coordinates from an energy-matched sibling trajectory."""
     runs = optimization_runs(report)
     geometry = {frame.energy_line: frame for frame in report.optimization_frames}
     if not any(point.line not in geometry for run in runs for point in run.points):
         return report.optimization_frames
-    sections = job_sections(lines)
+    if sections is None:
+        sections = job_sections(lines)
     bases = []
     for run in runs:
         first = run.points[0].line - 1

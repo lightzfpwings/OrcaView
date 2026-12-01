@@ -14,7 +14,7 @@ from orcaview.core.models import Molecule
 from orcaview.gui.result_display import report_text
 from orcaview.gui.result_table import enable_table_copy
 from orcaview.gui.spectrum_plot import axis_ticks
-from orcaview.gui.trajectory_dialog import FramePreview
+from orcaview.gui.trajectory_dialog import FramePreview, result_frame_selection
 from orcaview.i18n import tr
 
 
@@ -150,12 +150,13 @@ class _BandPlot(QWidget):
 
 
 class NebDialog(QDialog):
-    def __init__(self, paths, parent=None, *, source_name=""):
+    def __init__(self, paths, parent=None, *, source_name="", source=None):
         super().__init__(parent)
         self.setWindowTitle(tr("NEB energy profile"))
         self.resize(1050, 550)
         self.paths = paths
         self.source_name = source_name
+        self.source = source
         layout = QVBoxLayout(self)
         options = QHBoxLayout()
         self.path_choice = QComboBox()
@@ -248,6 +249,7 @@ class NebDialog(QDialog):
 
     def _select_point(self, row):
         self.plot.row = row
+        self.preview.select_row(row)
         self.plot.update()
 
     def _show_frame(self, row):
@@ -271,4 +273,8 @@ class NebDialog(QDialog):
         else:
             caption = tr("{step} · {energy} Eh · {name}, frame {frame}", step=label, energy=energy,
                          name=_source_name(point.trajectory_source, "XYZ"), frame=point.trajectory_frame)
-        self.preview.show_structure(Molecule(label, point.atoms), caption)
+        molecule = Molecule(label, point.atoms)
+        path = self.paths[self.path_choice.currentIndex()]
+        selection = result_frame_selection(molecule, point, self.source, point.line, path.job,
+                                           energy_source=path.iteration_source)
+        self.preview.show_structure(molecule, caption, selection=selection, row=row)

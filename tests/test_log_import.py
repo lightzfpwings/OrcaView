@@ -67,7 +67,8 @@ class LogImportTests(unittest.TestCase):
             source.unlink()
             self.assertEqual(load_project(project).log_report, report)
             raw = json.loads(project.read_bytes())
-            self.assertEqual(raw["schema_version"], 7)
+            self.assertEqual(raw["schema_version"], 19)
+            self.assertIn("NMR", report.input_settings[0].input_text)
             raw["log_report"]["source"]["sha256"] = "c" * 64
             project.write_text(json.dumps(raw), encoding="utf-8")
             with self.assertRaises(ValueError):
