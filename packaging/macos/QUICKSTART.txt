@@ -35,7 +35,7 @@ Structure and input examples
 
 Open Examples/water.xyz to see the two O–H bonds. Its initial view looks down +z with x to the right and y up. The point group is C2v. Drag left to rotate, drag right to pan and use the wheel to zoom. The direction controls also accept a numerical rotation angle. Reset restores the centered initial view. On Results, Command-select two coordinate rows to display the interatomic distance in angstroms.
 
-Molecules without a rotation axis open with their backbone across the screen. Planar structures appear face-on. For three-dimensional structures, OrcaView chooses a viewing direction that reduces atom overlap. Reset restores this view after manual rotation.
+OrcaView compares the positive X, Y and Z views with the first two octant bisectors and chooses the view with the least projected atom overlap. +Z has priority among equally clear views. Reset restores the initial view after manual rotation.
 
 Change the method or basis set and inspect the ORCA input preview, then export an .inp file. The Input workspace contains tabs for the current input, the summary imported through File, and the message log. Structure-import in the Examples folder contains a 2D ethanol MOL file, a crystal CIF file and a Gaussian input. Opening ethanol builds a 3D starting geometry. The CIF importer can present one finite unit cell.
 

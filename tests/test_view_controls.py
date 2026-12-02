@@ -7,9 +7,9 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtCore import QPoint, QPointF, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QPushButton, QStyle, QStyleOptionSpinBox, QWidget
+    from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QLabel, QPushButton, QStyle, QStyleOptionSpinBox, QWidget
     from orcaview.gui.main_window import MainWindow
 except ModuleNotFoundError as exc:
     if not (exc.name and exc.name.startswith("PySide6")):
@@ -74,6 +74,14 @@ class ViewControlTests(unittest.TestCase):
 
     def test_numeric_cursor_only_covers_digits_and_blank_clicks_still_edit(self):
         angle = self.window.findChild(QDoubleSpinBox, "rotationAngle")
+        bounds = self.window.findChild(QLabel, "rotationAngleRange")
+        self.assertTrue(bounds.isVisible())
+        self.assertEqual(bounds.text(), "0–360°")
+        angle.setValue(angle.maximum())
+        editor = angle.lineEdit()
+        self.assertGreater(editor.width(), editor.fontMetrics().horizontalAdvance(editor.displayText()) + 3)
+        angle.setValue(15)
+
         def hover(widget, point):
             QTest.mouseMove(self.window.windowHandle(), widget.mapTo(self.window, point))
 
@@ -111,6 +119,30 @@ class ViewControlTests(unittest.TestCase):
                 self.assertEqual((field.childAt(up.center()) or field).cursor().shape(), Qt.CursorShape.ArrowCursor)
                 QTest.mouseClick(field, Qt.MouseButton.LeftButton, pos=up.center())
                 self.assertEqual(field.value(), 27 + field.singleStep())
+
+    def test_axis_buttons_align_the_active_view_without_moving_the_molecule(self):
+        head = self.window.session.document.head
+        preview = self.window.input_preview.toPlainText()
+        pages = ((self.window.input_page, self.window.viewport),
+                 (self.window.design_panel, self.window.design_panel.viewport),
+                 (self.window.foundation_panel, self.window.foundation_panel.viewport))
+        for page, viewport in pages:
+            self.window.workspace_tabs.setCurrentWidget(page)
+            self.app.processEvents()
+            inactive = [(other, orientation(other)) for _, other in pages if other is not viewport]
+            viewport.zoom, viewport._pan = 1.8, QPointF(-11, 7)
+            for button, expected in (("viewAlongX", (AXES[2], AXES[0], AXES[1])),
+                                     ("viewAlongY", ((-1, 0, 0), AXES[2], AXES[1])),
+                                     ("viewAlongZ", AXES)):
+                with self.subTest(page=page, button=button):
+                    viewport.rotate_view("x", 43)
+                    self.click(button)
+                    self.assertEqual(orientation(viewport), expected)
+                    self.assertEqual((viewport.zoom, viewport._pan), (1.8, QPointF(-11, 7)))
+                    for other, unchanged in inactive:
+                        self.assertEqual(orientation(other), unchanged)
+        self.assertIs(self.window.session.document.head, head)
+        self.assertEqual(self.window.input_preview.toPlainText(), preview)
 
     def test_six_buttons_apply_typed_degrees_to_the_active_page(self):
         angle = self.window.findChild(QDoubleSpinBox, "rotationAngle")

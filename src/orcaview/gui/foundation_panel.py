@@ -33,8 +33,7 @@ class FoundationPanel(ResultReportView, QWidget):
         self._log_selection = None
         self._preview_index = 0
         self._opt_runs = ()
-        self._curve_dialog = self._irc_dialog = self._mode_dialog = None
-        self._neb_dialog = None
+        self._curve_dialog = self._irc_dialog = self._neb_dialog = self._mode_dialog = None
         self._preview_appearance = None
         self._series = ()
         self._merged_series = {}
@@ -250,12 +249,13 @@ class FoundationPanel(ResultReportView, QWidget):
             for column, entry in enumerate((str(row + 1), atom.element, shown, *formatted)):
                 cell = QTableWidgetItem(entry)
                 cell.setData(Qt.ItemDataRole.UserRole, atom_id)
-                cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                cell.setToolTip(entry)
                 if column >= 3:
                     cell.setFont(self.atoms.coordinate_font)
                     cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     cell.setToolTip(str(coordinates[column - 3]))
+                else:
+                    cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    cell.setToolTip(entry)
                 self.atoms.setItem(row, column, cell)
         self.atoms.clearSelection()
         self.atoms.fit_columns(longest_coordinate)

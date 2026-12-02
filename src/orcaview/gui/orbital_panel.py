@@ -181,8 +181,6 @@ class OrbitalPanel(QWidget):
             self._request_surface()
             return
         self.viewport.set_molecule(self.wave.molecule)
-        self.viewport.rotate_view("x", 20.)
-        self.viewport.rotate_view("y", -25.)
         is_cube = isinstance(self.wave, CubeData)
         self.analysis_button.setVisible(not is_cube and OrbitalAnalysis is not None and
                                         (self.wave.complete_density or self.wave.complete_spin_density))

@@ -1,14 +1,28 @@
-"""Choose a right-handed camera for a structure without a proper rotation axis."""
+"""Select a standard 3D view and transform coordinates into its camera frame."""
 
 from functools import lru_cache
 from itertools import combinations
 import math
 
 from orcaview.core._vectors import cross, dot, unit
-from orcaview.core.elements import ATOMIC_NUMBERS
 
 
 CARTESIAN_AXES = ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
+AXIS_COLORS = ("#AC534C", "#397E60", "#386FA7")
+
+# Rows are screen right, screen up and depth toward the observer.
+_X, _Y, _Z = CARTESIAN_AXES
+AXIS_VIEWS = {"x": (_Y, _Z, _X), "y": ((-1., 0., 0.), _Z, _Y), "z": CARTESIAN_AXES}
+
+
+def _octant_view(x_sign):
+    toward = unit((x_sign, 1., 1.))
+    right = unit(cross(_Z, toward))
+    return right, cross(toward, right), toward
+
+
+# Prefer the familiar +Z view when projected overlap is the same.
+_STANDARD_VIEWS = (AXIS_VIEWS["z"], AXIS_VIEWS["x"], AXIS_VIEWS["y"], _octant_view(1.), _octant_view(-1.))
 
 
 def principal_frame(direction):
@@ -39,17 +53,12 @@ def orbit(x, y, z, yaw, pitch):
 ORBIT_RADIANS_PER_PIXEL = .012
 
 
-def _tilt(first, second, angle):
-    c, s = math.cos(angle), math.sin(angle)
-    return tuple(c * a + s * b for a, b in zip(first, second))
-
-
-def _visibility_pairs(atoms, bonds, points, frame):
+def _visibility_pairs(atoms, bonds, points):
     indices = range(len(atoms))
     # Keep every bond in large structures so a ligand above an otherwise flat
     # scaffold is visible. Bound the additional non-bonded comparisons.
     if len(atoms) > 64:
-        ordered = sorted(indices, key=lambda i: tuple(dot(points[i], axis) for axis in frame))
+        ordered = sorted(indices, key=points.__getitem__)
         sample = sorted(ordered[i * (len(ordered) - 1) // 63] for i in range(64))
         neighbors = {(min(b.a, b.b), max(b.a, b.b)) for b in bonds}
         neighbors.update(combinations(sample, 2))
@@ -80,65 +89,11 @@ def _overlap_cost(pairs, direction):
 
 
 @lru_cache(maxsize=8)
-def molecular_view(atoms, bonds=()):
-    """Return screen (right, up, toward viewer) unit vectors in input coordinates."""
+def molecular_view(atoms, bonds=(), *, frame=CARTESIAN_AXES):
+    """Choose an axis or octant bisector in the displayed coordinate frame."""
     if len(atoms) < 2:
         return CARTESIAN_AXES
-    weights = [.25 if a.element == "H" else 1. for a in atoms]
-    total = sum(weights)
-    center = tuple(math.fsum(w * getattr(a, axis) for w, a in zip(weights, atoms)) / total for axis in "xyz")
-    points = [(a.x - center[0], a.y - center[1], a.z - center[2]) for a in atoms]
-    # Two far-apart backbone atoms define the horizontal span. Break distance
-    # ties by element and position so reordering the file gives the same view.
-    backbone = [i for i, a in enumerate(atoms) if a.element != "H"]
-    indices = range(len(atoms))
-    if len(backbone) < 2:
-        backbone = indices
-
-    def farthest(rows, distance):
-        return max(rows, key=lambda i: (round(distance(i), 10), ATOMIC_NUMBERS[atoms[i].element], points[i]))
-
-    end = farthest(backbone, lambda i: math.hypot(*points[i]))
-    other = farthest(backbone, lambda i: math.dist(points[i], points[end]))
-    if points[end] == points[other]:
-        other = farthest(indices, lambda i: math.dist(points[i], points[end]))
-    span = tuple(a - b for a, b in zip(points[end], points[other]))
-    if math.hypot(*span) < 1e-10:
-        return CARTESIAN_AXES
-    right = unit(span)
-    transverse = [cross(right, p) for p in points]
-    edge = farthest(indices, lambda i: math.hypot(*transverse[i]))
-    if math.hypot(*transverse[edge]) < 1e-10:
-        reference = min(CARTESIAN_AXES, key=lambda axis: abs(dot(axis, right)))
-        normal = unit(cross(right, reference))
-        return right, cross(normal, right), normal
-    normal = unit(transverse[edge])
-    up = cross(normal, right)
-    # Around the long axis, fit the plane of greatest spread. Its normal is
-    # exact for a planar molecule, including one stored edge-on in the file.
-    lateral = [(dot(p, up), dot(p, normal)) for p in points]
-    yy = math.fsum(w * y * y for w, (y, z) in zip(weights, lateral))
-    zz = math.fsum(w * z * z for w, (y, z) in zip(weights, lateral))
-    yz = math.fsum(w * y * z for w, (y, z) in zip(weights, lateral))
-    if math.hypot(yy - zz, 2 * yz) > 1e-10 * (yy + zz):
-        up = _tilt(up, normal, .5 * math.atan2(2 * yz, yy - zz))
-        normal = cross(right, up)
-    depths = [dot(p, normal) for p in points]
-    best = (right, up, normal)
-    if max(depths) - min(depths) <= .1:  # Å across the whole structure
-        return best
-    pairs = _visibility_pairs(atoms, bonds, points, best)
-    best_cost = _overlap_cost(pairs, normal)
-    if best_cost == 0.:
-        return best
-    for roll in (0, 22.5, -22.5, 45, -45, 67.5, -67.5, 90):
-        vertical = _tilt(up, normal, math.radians(roll))
-        broadside = cross(right, vertical)
-        for tilt in (0, 25, -25):
-            toward = _tilt(broadside, right, math.radians(tilt))
-            # Prefer the broad face among directions with similar visibility.
-            cost = _overlap_cost(pairs, toward) + .04 * (1. - dot(normal, toward)**2)
-            if cost < best_cost - 1e-10:
-                best_cost = cost
-                best = (cross(vertical, toward), vertical, toward)
-    return best
+    origin = atoms[0]
+    points = [in_frame(frame, atom.x - origin.x, atom.y - origin.y, atom.z - origin.z) for atom in atoms]
+    pairs = _visibility_pairs(atoms, bonds, points)
+    return min(_STANDARD_VIEWS, key=lambda view: round(_overlap_cost(pairs, view[2]), 10))

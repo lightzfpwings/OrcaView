@@ -1,14 +1,40 @@
 """Shared camera controls for molecular structures and vibrational motion."""
 
 from PySide6.QtCore import QSize
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from orcaview.gui.numeric_fields import DecimalField
 from orcaview.gui.view_icons import rotation_icon
+from orcaview.gui.view_orientation import AXIS_COLORS
 from orcaview.i18n import tr
 
 
 DEFAULT_ROTATION_STEP = 15.
+
+
+def axis_view_controls(current_view):
+    controls = QWidget()
+    controls.setObjectName("axisViewControls")
+    controls.setStyleSheet("""
+        QPushButton { min-width: 18px; padding: 7px 5px; font-weight: 600; }
+        QPushButton:focus { border-color: #904359; }
+        QPushButton:pressed { background: #E5CDD2; }
+    """)
+    layout = QHBoxLayout(controls)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(2)
+    for axis, color in zip("xyz", AXIS_COLORS):
+        label = axis.upper()
+        button = QPushButton(label)
+        button.setObjectName(f"viewAlong{label}")
+        button.setAutoDefault(False)
+        button.setStyleSheet(f"QPushButton:enabled {{ color: {color}; }}")
+        hint = tr("View from the +{axis} axis", axis=label)
+        button.setAccessibleName(hint)
+        button.setToolTip(hint)
+        button.clicked.connect(lambda checked=False, axis=axis: current_view().view_along(axis))
+        layout.addWidget(button)
+    return controls
 
 
 class ViewControls(QWidget):
@@ -22,6 +48,7 @@ class ViewControls(QWidget):
         reset.setAutoDefault(False)
         reset.clicked.connect(lambda: current_view().fit())
         layout.addWidget(reset)
+        layout.addWidget(axis_view_controls(current_view))
         layout.addWidget(self._rotation_controls(current_view))
 
     def _rotation_controls(self, current_view):
@@ -36,6 +63,7 @@ class ViewControls(QWidget):
         self.rotation_angle.setDecimals(2)
         self.rotation_angle.setValue(DEFAULT_ROTATION_STEP)
         self.rotation_angle.setSuffix("°")
+        self.rotation_angle.setMinimumWidth(100)
         self.rotation_angle.setAccessibleName(tr("Rotation angle"))
         self.rotation_angle.setToolTip(tr("Angle per click of a rotation button"))
         for name, label, hint, axis, sign in (
@@ -62,4 +90,10 @@ class ViewControls(QWidget):
             layout.addWidget(button)
         layout.addSpacing(5)
         layout.addWidget(self.rotation_angle)
+        low, high = self.rotation_angle.minimum(), self.rotation_angle.maximum()
+        bounds = QLabel(f"{low:g}–{high:g}{self.rotation_angle.suffix()}")
+        bounds.setObjectName("rotationAngleRange")
+        bounds.setStyleSheet("color: #70635F; font-size: 12px;")
+        layout.addSpacing(4)
+        layout.addWidget(bounds)
         return controls

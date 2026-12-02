@@ -295,19 +295,22 @@ class GuiTests(unittest.TestCase):
         self.assertIs(window.session.document.head, original)
         self.assertEqual(window.input_preview.toPlainText(), preview)
 
-    def test_linear_molecule_loads_along_its_axis_and_asymmetric_one_separates_atoms(self):
+    def test_linear_structure_opens_side_on_and_asymmetric_one_uses_first_octant(self):
         from orcaview.io.xyz import parse_xyz
 
         viewport = self.window.viewport
         linear = parse_xyz("2\nhydrogen\nH 1 0 0\nH -1 0 0\n")
         viewport.set_molecule(linear)
         self.assertTrue(math.isinf(viewport.principal_axis.order))
-        for actual, expected in zip(viewport.transform(*viewport.principal_axis.direction), (0, 0, 1)):
-            self.assertAlmostEqual(actual, expected)
+        self.assertEqual(viewport.camera_transform(1, 0, 0), (0, 0, 1))
+        self.assertAlmostEqual(viewport.transform(*viewport.principal_axis.direction)[2], 0.)
+        first, second = (viewport.transform(a.x, a.y, a.z)[:2] for a in linear.atoms)
+        self.assertAlmostEqual(math.dist(first, second), 2.)
         viewport.yaw = 1.
         asymmetric = parse_xyz("4\nC1\nC 0 0 0\nH 1.1 0 0\nF 0 1.5 0\nCl .1 .2 2.0\n")
         viewport.set_molecule(asymmetric)
         self.assertIsNone(viewport.principal_axis.direction)
+        self.assertEqual(viewport._camera[2], (1 / math.sqrt(3),) * 3)
         projected = [viewport.transform(a.x, a.y, a.z)[:2] for a in asymmetric.atoms]
         self.assertGreater(min(math.dist(p, q) for i, p in enumerate(projected) for q in projected[:i]), .65)
 
@@ -325,6 +328,7 @@ class GuiTests(unittest.TestCase):
             window.workspace_tabs.setCurrentWidget(page)
             self.app.processEvents()
             self.assertIn("Cs", view.symmetry_label)
+            self.assertEqual(view.camera_transform(1, 0, 0), (0, 0, 1))
             displayed = [view.transform(a.x, a.y, a.z) for a in atoms]
             self.assertLess(max(abs(p[2]) for p in displayed), 1e-8)
             self.assertAlmostEqual(math.dist(displayed[0][:2], displayed[1][:2]), 1.18)

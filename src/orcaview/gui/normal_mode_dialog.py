@@ -110,11 +110,12 @@ class NormalModeDialog(QDialog):
         self.play.toggled.connect(self._play_toggled)
         self.amplitude.valueChanged.connect(self._draw_phase)
         self.mode_table.currentCellChanged.connect(self._change_mode)
-        self.group_choice.currentIndexChanged.connect(self._change_group)
         self.resize(820, 540)
-        self._change_group(0)
-        if frequency_line is not None:
-            self.select_mode(frequency_line, mode_index)
+        self.group_choice.setCurrentIndex(-1)
+        self.group_choice.currentIndexChanged.connect(self._change_group)
+        if frequency_line is None or not self.select_mode(frequency_line, mode_index):
+            latest = max(range(len(self.groups)), key=lambda index: self.groups[index].frequency_line)
+            self.group_choice.setCurrentIndex(latest)
 
     def select_mode(self, frequency_line, mode_index=None):
         """Select by the ORCA frequency-table line and printed mode number."""

@@ -14,7 +14,9 @@ try:
     from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, QSize, Qt, QTimer
     from PySide6.QtGui import QColor, QImage, QWheelEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QColorDialog, QDialogButtonBox, QFileDialog, QStyle, QStyleOptionComboBox
+    from PySide6.QtWidgets import (
+        QApplication, QColorDialog, QDialogButtonBox, QFileDialog, QPushButton, QStyle, QStyleOptionComboBox,
+    )
     from orcaview.gui.main_window import MainWindow
     from orcaview.gui.structure_export import save_structure_image
 except ModuleNotFoundError as exc:
@@ -295,6 +297,9 @@ class OrbitalWorkspaceTests(unittest.TestCase):
         self.assertEqual(panel.table.columnCount(), 1)
         self.assertEqual(panel.table.item(0, 0).text(), "4")
         self.assertFalse(panel.spin.isVisible())
+        self.assertEqual(panel.viewport._camera, self.w.viewport._camera)
+        self.w.view_toolbar.findChild(QPushButton, "viewAlongX").click()
+        self.assertEqual(panel.viewport.camera_transform(1, 0, 0), (0, 0, 1))
         project = self.root / "water.oview.json"
         save_project(self.w.session, project)
         self.w._open_project_path(project)

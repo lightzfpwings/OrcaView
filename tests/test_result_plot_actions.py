@@ -101,7 +101,7 @@ class ResultPlotActionTests(unittest.TestCase):
         self.assertTrue(self.panel.modes_button.isHidden())
         self.assertTrue(self.panel.curve_button.isHidden())
 
-    def test_blank_design_and_compound_raw_frequency_rows_use_their_own_geometry(self):
+    def test_compound_viewer_defaults_to_last_group_and_earlier_rows_open_their_own_geometry(self):
         design = Session(molecule=Molecule("Draft", (), bonds_explicit=True))
         self.window.open_result_session(design, mark_dirty=False)
         draft = design.document.head
@@ -116,10 +116,11 @@ class ResultPlotActionTests(unittest.TestCase):
         first, second = report.normal_modes
         self.assertNotEqual(first.atoms, second.atoms)
         player = self.open_player()
-        self.assertEqual(player.viewport.molecule.atoms, first.atoms)
+        self.assertEqual(player.group_choice.currentIndex(), 1)
+        self.assertEqual(player.viewport.molecule.atoms, second.atoms)
         player.close()
 
-        self.panel.spectra.setCurrentItem(self.panel.spectra.topLevelItem(1))
+        self.panel.spectra.setCurrentItem(self.panel.spectra.topLevelItem(0))
         table = self.panel.log_table
         model = table.model()
         self.assertEqual(model.rowCount(), 9)
@@ -137,10 +138,10 @@ class ResultPlotActionTests(unittest.TestCase):
         self.assertFalse(player.isVisible())  # Projected, all-zero vector.
         double_click_row(8)
         self.assertTrue(player.isVisible())
-        self.assertEqual(player.group_choice.currentIndex(), 1)
+        self.assertEqual(player.group_choice.currentIndex(), 0)
         self.assertEqual(player.mode_table.currentRow(), 2)
-        self.assertEqual(player.mode_table.item(2, 1).text(), "4046.70")
-        self.assertEqual(player.viewport.molecule.atoms, second.atoms)
+        self.assertEqual(player.mode_table.item(2, 1).text(), "3882.00")
+        self.assertEqual(player.viewport.molecule.atoms, first.atoms)
         self.assertIs(self.window.session.document.head, draft)
         self.assertFalse(draft.molecule.atoms)
 
@@ -168,8 +169,10 @@ class ResultPlotActionTests(unittest.TestCase):
         self.assertFalse(self.window.session.molecule.atoms)
         player = self.open_player()
         self.assertEqual(player.groups, (first, second))
-        player.group_choice.setCurrentIndex(1)
+        self.assertEqual(player.group_choice.currentIndex(), 1)
         self.assertEqual(player.viewport.molecule.atoms, second.atoms)
+        player.group_choice.setCurrentIndex(0)
+        self.assertEqual(player.viewport.molecule.atoms, first.atoms)
 
     def test_report_with_frequencies_only_keeps_table_and_disables_animation(self):
         text = OPTFREQ.read_text(encoding="utf-8")

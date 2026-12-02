@@ -21,6 +21,7 @@ class FrameControlTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_xyz_action_passes_the_current_frame_and_keeps_the_viewer_open(self):
+        from PySide6.QtWidgets import QPushButton
         from orcaview.gui.trajectory_dialog import TrajectoryDialog
         data = b"1\na\nH 0 0 0\n1\nb\nH 0 0 2\n"
         path = Path("trajectory.xyz").absolute()
@@ -31,7 +32,9 @@ class FrameControlTests(unittest.TestCase):
         dialog.show()
         requests = []
         dialog.frame_requested.connect(requests.append)
+        dialog.preview.findChild(QPushButton, "viewAlongX").click()
         dialog.frame_number.setValue(2)
+        self.assertEqual(dialog.preview.viewport.camera_transform(1, 0, 0), (0, 0, 1))
         dialog.preview.use_frame_button.click()
         selection, = requests
         self.assertEqual(selection.record, frames[1].record)

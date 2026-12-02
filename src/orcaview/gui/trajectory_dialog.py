@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from orcaview.gui.numeric_fields import IntegerField
+from orcaview.gui.view_controls import axis_view_controls
 from orcaview.gui.viewport import MoleculeViewport
 from orcaview.core.provenance import ArtifactRef, Provenance
 from orcaview.i18n import tr
@@ -60,6 +61,8 @@ class FramePreview(QWidget):
         self.reset.clicked.connect(self.viewport.fit)
         controls = QHBoxLayout()
         controls.addWidget(self.reset)
+        self.axis_controls = axis_view_controls(lambda: self.viewport)
+        controls.addWidget(self.axis_controls)
         controls.addStretch(1)
         self.use_frame_button = QPushButton(tr("Use this frame for a new task"))
         self.use_frame_button.setAutoDefault(False)
@@ -72,6 +75,7 @@ class FramePreview(QWidget):
         self.caption.setText(caption)
         self.viewport.set_molecule(molecule, keep_view=True)
         self.reset.setEnabled(molecule is not None)
+        self.axis_controls.setEnabled(molecule is not None)
         self._selection = selection if molecule is not None else None
         self._preview_row = row
         self._sync_frame_button()

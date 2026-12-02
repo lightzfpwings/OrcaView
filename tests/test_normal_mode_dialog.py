@@ -88,8 +88,11 @@ class NormalModeDialogTests(unittest.TestCase):
         unstable = replace(first.modes[0], frequency=-285.15, source_line=first.source_line+120)
         second = replace(first, frequency_line=first.frequency_line+100, source_line=first.source_line+100,
                          geometry_line=first.geometry_line+100, modes=(unstable,), title="Job 2")
-        window = self.dialog((first, second), frequency_line=second.frequency_line, mode_index=unstable.index)
+        window = self.dialog((first, second), frequency_line=first.frequency_line, mode_index=first.modes[-1].index)
         self.assertTrue(window.group_choice.isVisible())
+        self.assertEqual(window.group_choice.currentIndex(), 0)
+        self.assertEqual(window.mode_table.currentRow(), len(first.modes) - 1)
+        self.assertTrue(window.select_mode(second.frequency_line, unstable.index))
         self.assertEqual(window.mode_table.rowCount(), 1)
         self.assertIn("-285.15", window.mode_table.item(0, 1).text())
         self.assertIn("imaginary", window.mode_table.item(0, 1).text())

@@ -47,7 +47,7 @@ class DisplayCommandTests(unittest.TestCase):
             project, palette = Path(temp, "contacts.json"), Path(temp, "ink.json")
             palette.write_text('{"id":"ink","name":"Ink","colors":{"F":"#222222","H":"#222222"}}')
             save_project(session, project)
-            for view, opts in (("2d", ()), ("3d", ("--model", "wireframe", "--rotate", "y:90"))):
+            for view, opts in (("2d", ()), ("3d", ("--model", "wireframe", "--rotate", "z:90"))):
                 for fmt in ("png", "pdf"):
                     with self.subTest(view=view, fmt=fmt):
                         path = Path(temp, "export." + fmt)

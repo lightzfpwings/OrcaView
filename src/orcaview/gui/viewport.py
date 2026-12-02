@@ -11,7 +11,7 @@ from orcaview.core.geometry import DEFAULT_BOND_DISTANCE_FACTOR, display_bonds
 from orcaview.core.point_group import geometric_symmetry
 from orcaview.core.symmetry import DEFAULT_TOLERANCE
 from orcaview.gui.bond_drawing import aromatic_ring_paths
-from orcaview.gui.view_orientation import CARTESIAN_AXES, in_frame, molecular_view, orbit, principal_frame
+from orcaview.gui.view_orientation import AXIS_VIEWS, CARTESIAN_AXES, in_frame, molecular_view, orbit, principal_frame
 from orcaview.gui.viewport_drawing import STICK_RADIUS, ViewportDrawing
 from orcaview.gui.viewport_interaction import ViewportInteraction
 from orcaview.i18n import tr
@@ -190,11 +190,8 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         self.selection_changed.emit([])
 
     def fit(self):
-        # With a proper rotation axis the local +z view looks down that axis.
-        # Otherwise rotate the camera so the triad still describes the input axes.
-        self._camera = (molecular_view(self.molecule.atoms, self.bonds)
-                        if self.principal_axis is not None and self.principal_axis.direction is None
-                        else CARTESIAN_AXES)
+        self._camera = (molecular_view(self.molecule.atoms, self.bonds, frame=self._frame)
+                        if self.molecule is not None else CARTESIAN_AXES)
         self.yaw = self.pitch = 0.0
         self.zoom = 1.0
         self._pan = QPointF()
@@ -221,6 +218,13 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         if self.yaw or self.pitch:
             self._camera = tuple(zip(*(self.camera_transform(*axis) for axis in CARTESIAN_AXES)))
             self.yaw = self.pitch = 0.0
+
+    def view_along(self, axis):
+        """Look from a positive axis of the displayed triad toward the molecule."""
+        self._camera = AXIS_VIEWS[axis]
+        self.yaw = self.pitch = 0.
+        self._end_gesture()
+        self.update()
 
     def rotate_view(self, axis, degrees):
         """Rotate the displayed molecule about a screen axis, using right-handed degrees."""

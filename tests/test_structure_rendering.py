@@ -225,6 +225,7 @@ class StructureRenderingTests(unittest.TestCase):
         view.resize(520, 380)
         atoms = (Atom("C", -1, 0, 0), Atom("C", 1, 0, 0))
         view.set_molecule(Molecule("pair", atoms, (Bond(0, 1),)))
+        view.view_along("z")
         view.rotate_view("y", 90)
         settings = AppearanceSettings()
         original = self.render(view)

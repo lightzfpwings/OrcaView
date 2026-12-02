@@ -1,7 +1,8 @@
 """Distance-based display bonds and valence accounting for explicitly drawn bonds."""
 
-import math
+from functools import lru_cache
 from itertools import product
+import math
 from typing import Tuple
 
 from .elements import COVALENT_RADII
@@ -126,7 +127,12 @@ def covalent_bonds(molecule: Molecule) -> Tuple[Bond, ...]:
 
 def infer_bonds(molecule: Molecule, distance_factor: float = DEFAULT_BOND_DISTANCE_FACTOR) -> Tuple[Bond, ...]:
     molecule.validate_structure(allow_empty=True)
-    atoms = molecule.atoms
+    return _infer_atom_bonds(molecule.atoms, distance_factor)
+
+
+@lru_cache(maxsize=8)
+def _infer_atom_bonds(atoms, distance_factor):
+    # Input, Design and Result render the same geometry with independent view state.
     radii = [COVALENT_RADII.get(atom.element, .85) for atom in atoms]
     largest_cutoff = distance_factor * (2*max(radii, default=0.))
     if not largest_cutoff > .1:

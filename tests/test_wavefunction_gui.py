@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     import numpy as np
     from PySide6.QtCore import QCoreApplication, QEvent, QTimer
-    from PySide6.QtWidgets import QApplication, QFileDialog
+    from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
     from orcaview.gui.orbital_panel import OrbitalPanel
     from orcaview.gui.wavefunction_analysis import WavefunctionDialog
 except ModuleNotFoundError as exc:
@@ -77,9 +77,12 @@ class WavefunctionGuiTests(unittest.TestCase):
 
     def test_compute_surface_charge_and_nbo_exports(self):
         dlg = self.dialog("formaldehyde.molden.input")
+        dlg.show()
+        axis = dlg.findChild(QPushButton, "viewAlongZ")
         with TemporaryDirectory() as temp:
             for index, suffix in enumerate(("cube", "csv", "json")):
                 dlg.tabs.setCurrentIndex(index)
+                self.assertEqual(axis.isVisible(), index != 1)
                 dlg.calculate.click()
                 self.finish(dlg)
                 self.assertTrue(dlg.save.isEnabled(), dlg.status.text())
@@ -89,6 +92,9 @@ class WavefunctionGuiTests(unittest.TestCase):
                     self.finish(dlg)
                 if index == 0:
                     self.assertTrue(dlg.viewport.surface.faces)
+                    dlg.viewport.rotate_view("y", 45)
+                    axis.click()
+                    self.assertEqual(dlg.viewport.camera_transform(0, 0, 1), (0, 0, 1))
                     self.assertEqual(read_structure_file(path).cube_grid.grid.shape, dlg.cube.grid.shape)
                     dlg.level.setValue(.5)
                     self.finish(dlg)

@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QRadialGradient, QR
 
 from orcaview.appearance import MODEL_LABELS
 from orcaview.gui.bond_drawing import bond_half_width, draw_bond, ring_center
-from orcaview.gui.view_orientation import CARTESIAN_AXES, ORBIT_RADIANS_PER_PIXEL, orbit
+from orcaview.gui.view_orientation import AXIS_COLORS, CARTESIAN_AXES, ORBIT_RADIANS_PER_PIXEL, orbit
 from orcaview.i18n import tr
 
 
@@ -202,7 +202,7 @@ class ViewportDrawing:
     def _draw_axes(self, painter):
         # Rotate axis labels with the camera to keep orientations unambiguous.
         origin = QPointF(self.width() - 48, self.height() - 52)
-        axes = zip(CARTESIAN_AXES, "xyz", ("#AC534C", "#397E60", "#386FA7"))
+        axes = zip(CARTESIAN_AXES, "xyz", AXIS_COLORS)
         directions = [(self.camera_transform(*vector), label, QColor(color)) for vector, label, color in axes]
         end_on = None
         for (x, y, z), label, color in sorted(directions, key=lambda axis: axis[0][2]):

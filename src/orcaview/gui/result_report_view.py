@@ -35,8 +35,7 @@ class ResultReportView:
             if dialog is not None:
                 dialog.close()
                 dialog.deleteLater()
-        self._curve_dialog = self._irc_dialog = self._mode_dialog = None
-        self._neb_dialog = None
+        self._curve_dialog = self._irc_dialog = self._neb_dialog = self._mode_dialog = None
         self._opt_runs = ()
         self.curve_button.hide()
         self.irc_button.hide()
@@ -85,10 +84,6 @@ class ResultReportView:
     def _open_modes(self, frequency_line=None, mode_index=None):
         if not self._report or not self._report.normal_modes:
             return
-        if frequency_line is None and self._log_selection and self._log_selection[0] == "spectrum":
-            table = self._report.spectra[self._log_selection[1]]
-            if table.kind == "vibrations":
-                frequency_line = table.source_line
         if self._mode_dialog is None:
             self._mode_dialog = NormalModeDialog(self._report.normal_modes, parent=self,
                                                  frequency_line=frequency_line, mode_index=mode_index)
@@ -113,6 +108,9 @@ class ResultReportView:
 
     def set_log_report(self, report, *, standalone=False, opened_path=None):
         """Show the output file's own results, optionally without any molecular context."""
+        if report is None and self._report is None:
+            set_document_directory(self.spectrum_preview, None)
+            return
         if report is not self._report:
             self._preview_index = 0
             self._reset_log_plots()

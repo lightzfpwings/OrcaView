@@ -11,12 +11,13 @@ from threading import Event
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QHBoxLayout, QLabel, QPushButton, QSplitter, QTableWidgetItem, QTabWidget,
-    QVBoxLayout,
+    QVBoxLayout, QWidget,
 )
 
 from orcaview.cli_io import check_output
 from orcaview.gui.file_dialogs import suggested_file
 from orcaview.gui.orbital_viewport import OrbitalViewport
+from orcaview.gui.view_controls import axis_view_controls
 from orcaview.i18n import diagnostic_text, tr
 from orcaview.io.atomic_file import write_bytes
 from orcaview.io.cube_export import write_field_cube
@@ -65,7 +66,12 @@ class WavefunctionDialog(QDialog):
             self.viewport.copy_orientation_from(parent.viewport)
             self.viewport.set_phase_colors(parent.colors)
             self.viewport.set_fast_interaction(parent.viewport.fast_interaction)
-        panes.addWidget(self.viewport)
+        self._scene = QWidget()
+        scene_layout = QVBoxLayout(self._scene)
+        scene_layout.setContentsMargins(0, 0, 0, 0)
+        scene_layout.addWidget(axis_view_controls(lambda: self.viewport), alignment=Qt.AlignmentFlag.AlignLeft)
+        scene_layout.addWidget(self.viewport, 1)
+        panes.addWidget(self._scene)
         panes.setChildrenCollapsible(False)
         panes.setSizes([420, 570])
         layout.addWidget(panes, 1)
@@ -144,7 +150,7 @@ class WavefunctionDialog(QDialog):
         self._stop()
         self.viewport.set_surface(None)
         index = self.tabs.currentIndex()
-        self.viewport.setVisible(index != 1)
+        self._scene.setVisible(index != 1)
         self.status.clear()
         if index == 0:
             if self.esp_surface is not None:
