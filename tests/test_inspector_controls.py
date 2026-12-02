@@ -7,7 +7,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtCore import QEvent, QSignalBlocker, Qt
     from PySide6.QtGui import QHelpEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
@@ -79,6 +79,11 @@ class InspectorControlTests(unittest.TestCase):
                     self.assertGreater(self.arrow_lightness(field, rect), 145)
                     QTest.mouseClick(field, Qt.LeftButton, Qt.NoModifier, rect.center())
                     self.assertEqual(field.value(), bound)
+                field.setValue(10)
+                with QSignalBlocker(field):
+                    field.setMaximum(10)
+                self.assertGreater(self.arrow_lightness(field, up), 145)
+                self.assertLess(self.arrow_lightness(field, down), 145)
 
     def test_range_tooltip_updates_and_keeps_field_help(self):
         field = DecimalField()

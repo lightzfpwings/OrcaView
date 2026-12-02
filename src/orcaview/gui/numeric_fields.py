@@ -1,9 +1,8 @@
 """Numeric editors with distinct step buttons, range hints and value cursors."""
 
-from pathlib import Path
-
-from PySide6.QtCore import QDir, QEvent, QObject, Qt
-from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QSpinBox, QToolTip
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QSpinBox, QStyle, QStyleOptionSpinBox, QToolTip
 
 from orcaview.i18n import tr
 
@@ -29,20 +28,7 @@ _STEPPER_STYLE = """
     QAbstractSpinBox::up-button:pressed, QAbstractSpinBox::down-button:pressed { background: #E5CDD2; }
     QAbstractSpinBox::up-button:off, QAbstractSpinBox::down-button:off,
     QAbstractSpinBox::up-button:disabled, QAbstractSpinBox::down-button:disabled { background: #FAF6F1; }
-    QAbstractSpinBox::up-arrow { image: url(orcaviewControls:step-up.svg); width: 12px; height: 8px; }
-    QAbstractSpinBox::down-arrow { image: url(orcaviewControls:step-down.svg); width: 12px; height: 8px; }
-    QAbstractSpinBox::up-arrow:off, QAbstractSpinBox::up-arrow:disabled {
-        image: url(orcaviewControls:step-up-muted.svg);
-    }
-    QAbstractSpinBox::down-arrow:off, QAbstractSpinBox::down-arrow:disabled {
-        image: url(orcaviewControls:step-down-muted.svg);
-    }
 """
-
-
-def register_control_icons():
-    # A Qt search path also supports Unicode install paths in QSS URLs.
-    QDir.setSearchPaths("orcaviewControls", [str(Path(__file__).with_name("assets"))])
 
 
 class _ValueCursor(QObject):
@@ -84,9 +70,31 @@ def limit_numeric_cursor(editor):
 class _NumericField:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        register_control_icons()
         self.setStyleSheet(_STEPPER_STYLE)
         limit_numeric_cursor(self.lineEdit())
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.buttonSymbols() == QAbstractSpinBox.ButtonSymbols.NoButtons:
+            return
+        option = QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        # Some native styles keep both arrows enabled in the style option at the bounds.
+        steps = self.stepEnabled()
+        # Use the same state and hit rectangles as Qt's increment and decrement actions.
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            for control, step, direction in (
+                (QStyle.SubControl.SC_SpinBoxUp, QAbstractSpinBox.StepEnabledFlag.StepUpEnabled, -1),
+                (QStyle.SubControl.SC_SpinBoxDown, QAbstractSpinBox.StepEnabledFlag.StepDownEnabled, 1),
+            ):
+                rect = self.style().subControlRect(QStyle.ComplexControl.CC_SpinBox, option, control, self)
+                center = QRectF(rect).center()
+                color = QColor("#514441" if self.isEnabled() and steps & step else "#AD9C92")
+                painter.setPen(QPen(color, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                painter.drawPolyline(QPolygonF((center + QPointF(-5, -2.5 * direction),
+                                                center + QPointF(0, 2.5 * direction),
+                                                center + QPointF(5, -2.5 * direction))))
 
     def event(self, event):
         if event.type() == QEvent.Type.ToolTip:
