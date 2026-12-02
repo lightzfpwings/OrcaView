@@ -95,6 +95,7 @@ class ViewportInteraction(MoleculeEditView):
         elif orbit:
             self.yaw = displacement.x() * ORBIT_RADIANS_PER_PIXEL
             self.pitch = displacement.y() * ORBIT_RADIANS_PER_PIXEL
+            self.orientation_changed.emit(self.orientation_matrix())
         self._last = position
         self.update()
 

@@ -4,10 +4,14 @@ import math
 import os
 import unittest
 
+from orcaview.core.models import Atom, Molecule
+from orcaview.gui.view_orientation import in_frame
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
     from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QLabel, QPushButton, QStyle, QStyleOptionSpinBox, QWidget
     from orcaview.gui.main_window import MainWindow
@@ -204,6 +208,8 @@ class ViewControlTests(unittest.TestCase):
 
     def test_drag_pan_pick_double_click_and_reset(self):
         viewport = self.views[0]
+        changes = []
+        viewport.orientation_changed.connect(changes.append)
         head = self.window.session.document.head
         preview = self.window.input_preview.toPlainText()
         initial = tuple(viewport._projected)
@@ -218,6 +224,8 @@ class ViewControlTests(unittest.TestCase):
 
         drag(Qt.MouseButton.LeftButton, QPoint(36, 18))
         rotated = orientation(viewport)
+        self.assertEqual(changes[-1], viewport.orientation_matrix())
+        changes.clear()
         self.assertNotEqual(rotated, AXES)
         self.assertEqual(viewport.selected, [])
         rotated_positions = tuple(viewport._projected)
@@ -240,9 +248,39 @@ class ViewControlTests(unittest.TestCase):
         self.assertEqual(orientation(viewport), rotated)
         self.assertEqual(tuple(viewport._projected), panned)
 
+        point = QPointF(anchor)
+        wheel = QWheelEvent(point, viewport.mapToGlobal(point), QPoint(), QPoint(0, 120),
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                            Qt.ScrollPhase.NoScrollPhase, False)
+        QApplication.sendEvent(viewport, wheel)
+        self.assertGreater(viewport.zoom, 1.)
+        self.assertEqual(changes, [])
         self.click("resetView")
         viewport.repaint()
+        self.assertEqual(changes, [viewport.orientation_matrix()])
         self.assertEqual(orientation(viewport), AXES)
         self.assertEqual(tuple(viewport._projected), initial)
         self.assertIs(self.window.session.document.head, head)
         self.assertEqual(self.window.input_preview.toPlainText(), preview)
+
+    def test_shared_orientation_includes_the_principal_frame_and_camera(self):
+        view, source = self.views
+        changes = []
+        view.orientation_changed.connect(changes.append)
+        tilted = Molecule("N2", (Atom("N", -.4, -.25, -.3), Atom("N", .4, .25, .3)))
+        view.set_molecule(tilted)
+        self.assertEqual(changes, [])
+        self.assertNotEqual(view._frame, AXES)
+        source.rotate_view("x", 34)
+        source.rotate_view("y", -18)
+        view.copy_orientation_from(source)
+        for coords in ((2., 3., -4.), (-.3, .8, .7)):
+            self.assert_vector(in_frame(changes[-1], *coords), source.transform(*coords))
+
+        for action in (lambda: view.view_along("y"), lambda: view.rotate_view("z", 37), view.fit):
+            changes.clear()
+            action()
+            self.assertEqual(changes, [view.orientation_matrix()])
+            for atom in tilted.atoms:
+                coords = (atom.x, atom.y, atom.z)
+                self.assert_vector(in_frame(changes[0], *coords), view.transform(*coords))

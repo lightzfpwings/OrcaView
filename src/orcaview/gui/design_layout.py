@@ -3,7 +3,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QSplitter,
+    QButtonGroup, QComboBox, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -14,6 +14,7 @@ from orcaview.gui.bond_length_editor import BondLengthEditor
 from orcaview.gui.design_canvas import DesignCanvas
 from orcaview.gui.element_picker import ElementPicker
 from orcaview.gui.numeric_fields import DecimalField
+from orcaview.gui.polymer_view import PolymerView
 from orcaview.gui.ring_button import RingTemplateButton
 from orcaview.gui.view_icons import hydrogen_cursor
 from orcaview.gui.viewport import MoleculeViewport
@@ -134,13 +135,26 @@ def _editor_panes(panel, layout):
     sketch_layout.setContentsMargins(0, 0, 4, 0)
     sketch_header = QHBoxLayout()
     sketch_layout.addLayout(sketch_header)
-    sketch_header.addWidget(_section(tr("Molecular sketch")))
+    panel.sketch_title = _section(tr("Molecular sketch"))
+    sketch_header.addWidget(panel.sketch_title)
     sketch_header.addStretch()
+    panel.polymer_display = QComboBox()
+    panel.polymer_display.setObjectName("designPolymerDisplay")
+    panel.polymer_display.setAccessibleName(tr("Polymer backbone"))
+    panel.polymer_display.addItem(tr("Ribbon"), "ribbon")
+    panel.polymer_display.addItem(tr("Cartoon"), "cartoon")
+    panel.polymer_display.hide()
+    sketch_header.addWidget(panel.polymer_display)
     panel.clean_2d = _button(sketch_header, "designClean2D", tr("Clean up 2D"),
                                  lambda: panel._start_structure_job("2D"))
-    panel.clean_2d.setToolTip(tr("Regularize bond lengths, angles and rings in the 2D drawing. Only the sketch is updated. You can undo this edit."))
-    _button(sketch_header, "designFit", tr("Fit sketch"), panel.canvas.fit)
-    sketch_layout.addWidget(panel.canvas, 1)
+    panel.fit_left = _button(sketch_header, "designFit", tr("Fit sketch"), panel._fit_left_view)
+    panel.polymer_view = PolymerView()
+    panel.left_views = QStackedWidget()
+    panel.left_views.addWidget(panel.canvas)
+    panel.left_views.addWidget(panel.polymer_view)
+    panel.polymer_display.currentIndexChanged.connect(
+        lambda: panel.polymer_view.set_style(panel.polymer_display.currentData()))
+    sketch_layout.addWidget(panel.left_views, 1)
     splitter.addWidget(sketch)
 
     preview = QWidget()
@@ -211,6 +225,10 @@ def _connect_views(panel):
     panel.canvas.fragment_rotated.connect(lambda index, degrees: panel._rotate_fragment(index, (0., 0., 1.), degrees,
                                                                                       from_sketch=True))
     panel.canvas.delete_requested.connect(panel._delete)
+    panel.polymer_view.atom_clicked.connect(panel._atom_clicked)
+    panel.polymer_view.atom_shift_clicked.connect(panel._shift_select)
+    panel.polymer_view.delete_requested.connect(panel._delete)
+    panel.viewport.orientation_changed.connect(panel.polymer_view.set_orientation)
     panel.viewport.selection_changed.connect(panel._select)
     panel.viewport.atom_targeted.connect(panel._atom_clicked)
     panel.viewport.bond_targeted.connect(panel._bond_clicked)
@@ -224,7 +242,7 @@ def _connect_views(panel):
         action.setShortcuts(QKeySequence.keyBindings(key))
         action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         action.triggered.connect(slot)
-        for widget in (panel.canvas, panel.viewport, panel.select_tool, panel.atom_choice):
+        for widget in (panel.canvas, panel.polymer_view, panel.viewport, panel.select_tool, panel.atom_choice):
             widget.addAction(action)
     native = QKeySequence.SequenceFormat.NativeText
     shortcuts = tr("Copy molecule ({copy}) · Paste molecule ({paste})",

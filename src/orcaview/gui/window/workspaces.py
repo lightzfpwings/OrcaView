@@ -226,6 +226,8 @@ class WorkspaceNavigation:
         views = [(tr("3D view"), self._active_viewport())]
         if page is self.design_panel:
             views.insert(0, (tr("2D sketch"), self.design_panel.canvas))
+            if page.left_views.currentWidget() is page.polymer_view:
+                views.insert(0, (page.polymer_display.currentText(), page.polymer_view))
         return [(name, view) for name, view in views if view.has_exportable_structure() and not view.size().isEmpty()]
 
     def _update_structure_image_action(self):

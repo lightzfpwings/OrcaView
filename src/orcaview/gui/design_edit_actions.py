@@ -37,7 +37,7 @@ class DesignEditActions:
             self.status.setText(diagnostic_text(exc))
             return
         if self._execute(fragment) is not None:
-            self.canvas.fit()
+            self._fit_left_view()
 
     def _execute(self, operation):
         return self._commit(GeometryEditCommand(self.editor.expected, operation))
@@ -69,7 +69,7 @@ class DesignEditActions:
             return
         self._edited(keep_projection=isinstance(entry.command.operation, (TranslateFragment, RotateFragment)))
         if was_empty or isinstance(entry.command.operation, GenerateBiopolymer):
-            self.canvas.fit()
+            self._fit_left_view()
         if isinstance(entry.command.operation, GenerateBiopolymer):
             self.viewport.fit()
 

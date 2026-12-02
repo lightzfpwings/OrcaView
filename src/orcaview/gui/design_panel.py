@@ -61,7 +61,11 @@ class DesignPanel(DesignEditActions, QWidget):
         result = self.editor.use_result_geometry(source_ref)
         if result is not None:
             self._edited()
-            self.canvas.fit()
+            self._fit_left_view()
+
+    def _fit_left_view(self):
+        self.canvas.fit()
+        self.polymer_view.fit()
 
     def discard_pending_job(self):
         self._structure_job = None
@@ -80,7 +84,7 @@ class DesignPanel(DesignEditActions, QWidget):
                 return
             if self._commit(dialog.command) is not None:
                 self.select_tool.click()
-                self.canvas.fit()
+                self._fit_left_view()
                 self.viewport.fit()
         finally:
             dialog.deleteLater()
@@ -114,7 +118,7 @@ class DesignPanel(DesignEditActions, QWidget):
             return
         self.set_document(self.editor.document)
         base = self.editor.document.head
-        if not base.atom_ids:
+        if not base.atom_ids or (mode == "2D" and self.canvas.polymer_zoom):
             return
         job = StructureJob(base, mode, **options)
         self._structure_job = job
@@ -143,7 +147,7 @@ class DesignPanel(DesignEditActions, QWidget):
         if result is None:
             return
         if job.mode in ("H", "2D"):
-            self.canvas.fit()
+            self._fit_left_view()
         if job.mode == "H":
             self.status.setText(tr("Hydrogen atoms added: {count}.", count=len(command.operation.attachments)))
         elif job.mode == "2D":
@@ -169,12 +173,9 @@ class DesignPanel(DesignEditActions, QWidget):
         targeting = mode == "hydrogen"
         self._leave_hydrogens.setEnabled(targeting)
         self.viewport.set_design_tool(mode)
-        if targeting:
-            self.canvas.setCursor(self._hydrogen_cursor)
-            self.viewport.setCursor(self._hydrogen_cursor)
-        else:
-            self.canvas.setCursor(Qt.CursorShape.ArrowCursor if mode == "select" else Qt.CursorShape.CrossCursor)
-            self.viewport.setCursor(self.canvas.cursor())
+        cursor = Qt.CursorShape.ArrowCursor if mode == "select" else Qt.CursorShape.CrossCursor
+        for view in (self.canvas, self.polymer_view, self.viewport):
+            view.setCursor(self._hydrogen_cursor if targeting else cursor)
         self._show_hint()
 
     def _choose_ring(self, action):
@@ -219,6 +220,21 @@ class DesignPanel(DesignEditActions, QWidget):
         else:
             # A new revision can retain the geometry but change the sketch or atom IDs.
             self.viewport.set_design_tool(self.canvas.tool)
+        polymer = self.canvas.polymer_zoom
+        was_polymer = self.left_views.currentWidget() is self.polymer_view
+        if polymer:
+            self.polymer_view.set_structure(head.molecule, self.canvas.polymer_roles, self.canvas._strands,
+                                            self.canvas._chain_colors, self.canvas._ordinary_bonds,
+                                            self.viewport.orientation_matrix(),
+                                            fit=fit or not was_polymer)
+        elif was_polymer:
+            self.polymer_view.clear()
+        self.left_views.setCurrentWidget(self.polymer_view if polymer else self.canvas)
+        self.polymer_display.setVisible(polymer)
+        self.sketch_title.setText(tr("Polymer backbone") if polymer else tr("Molecular sketch"))
+        self.fit_left.setText(tr("Fit view") if polymer else tr("Fit sketch"))
+        self.clean_2d.setToolTip(tr("Use Optimize 3D to change the polymer geometry.") if polymer else tr(
+            "Regularize bond lengths, angles and rings in the 2D drawing. Only the sketch is updated. You can undo this edit."))
         with QSignalBlocker(self.atom_choice):
             self.atom_choice.clear()
             self.atom_choice.addItems([f"{atom.element}{i}" for i, atom in enumerate(head.molecule.atoms, 1)])
@@ -244,9 +260,10 @@ class DesignPanel(DesignEditActions, QWidget):
         if self.editor is not None:
             head = self.editor.document.head
             selected = list(self.editor.selection.indices(head))
-        self.canvas.selected = selected
+        # The sketch also holds the selection used by the editing actions.
+        self.canvas.selected = self.polymer_view.selected = selected
         self.viewport.selected = selected.copy()
-        self.canvas.update()
+        self.left_views.currentWidget().update()
         self.viewport.update()
         self.atom_choice.setCurrentIndex(selected[0] if len(selected) == 1 else -1)
         has_atoms = self.atom_choice.count() > 0
@@ -268,8 +285,9 @@ class DesignPanel(DesignEditActions, QWidget):
         self.protein_button.setEnabled(ready)
         self.dna_button.setEnabled(ready)
         self.hydrogens.setEnabled(has_atoms)
-        self.clean_2d.setEnabled(ready and len(head.atom_ids) > 1)
-        self.optimize_3d.setEnabled(ready and len(head.atom_ids) > 1)
+        can_optimize = ready and len(head.atom_ids) > 1
+        self.clean_2d.setEnabled(can_optimize and not self.canvas.polymer_zoom)
+        self.optimize_3d.setEnabled(can_optimize)
         has_contacts = head is not None and any(b.style == "hydrogen_bond" for b in head.molecule.bonds)
         self.optimize_hbonds.setVisible(has_contacts)
         self.optimize_hbonds.setEnabled(ready and has_contacts)

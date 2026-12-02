@@ -30,11 +30,13 @@ Each atom reference may be an integer row number **starting at 1** in the curren
 
 In the desktop Design workspace, choose **Protein…** or **DNA…**, enter a PDB ID or a sequence, and click **Generate structure**. A PDB ID retrieves the first deposited model from RCSB and keeps the selected polymer type. The coordinates retain deposited hydrogens where present. Check the total charge and spin multiplicity before using deposited coordinates in a calculation. Unspecified atomic charges default to zero and the initial multiplicity is the lowest compatible with that electron count.
 
+The left pane displays the polymer backbone as a **Ribbon** or **Cartoon** and follows rotations in the right pane. Each pane has independent framing and zoom. **Optimize 3D** in the right pane updates the geometry shown in both views. The left pane's **Clean up 2D** control is disabled for these structures.
+
 A plain sequence or a single FASTA record builds a starting geometry offline. Protein accepts the 20 standard one-letter amino acid codes and builds an idealized helical peptide. DNA accepts A, C, G and T in 5′ to 3′ order and builds the antiparallel complementary strand. **Undo** restores the previous structure. [PDB coordinate files](https://www.rcsb.org/docs/programmatic-access/file-download-services) · [Open Babel FASTA reader](https://openbabel.org/docs/FileFormats/FASTA_format.html)
 
 The 2D sketch traces the N–Cα–C backbone of each peptide and the sugar–phosphate backbone of each DNA strand with smooth curves. Each chain has its own color. In a projection of a 3D structure, the nearer strand appears darker and wider at crossings. An independently edited 2D layout keeps its atom positions. Ligands retain their usual atom-and-bond drawing. Selecting a backbone atom and copying its molecule includes the side chains or bases. The 3D preview and ORCA input use all atoms. A 2D image exported from Design or with `render --view 2d` uses the same backbone drawing.
 
-For a protein or DNA structure, point at a region in either Design view and scroll to zoom up to 8× its fitted size. **Fit sketch** fits the left-hand drawing again. **Reset view** restores the 3D view.
+For a protein or DNA structure, point at a region in either Design view and scroll to zoom up to 8× its fitted size. **Fit view** fits the left-hand backbone again. **Reset view** restores the right-hand camera.
 
 In the desktop Design workspace, select an atom of the molecule you want to position. Hold Alt (Option on macOS) and drag with the left mouse button to rotate the molecule about its center, or with the right button to translate it. In 3D, translation follows the screen plane. In the sketch, both operations act in XY. Release to commit the edit or press Esc to cancel.
 

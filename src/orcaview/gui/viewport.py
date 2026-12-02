@@ -35,6 +35,7 @@ def _atom_colors(settings, overrides):
 
 class MoleculeViewport(ViewportDrawing, ViewportInteraction):
     selection_changed = Signal(list)
+    orientation_changed = Signal(object)
     atom_targeted = Signal(int)
     bond_targeted = Signal(int, int)
     space_targeted = Signal(float, float, float)
@@ -69,7 +70,7 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         self.labels = False
         self._projected = []
         self.setMinimumSize(360, 300)
-        self.fit()
+        self.fit(notify_orientation=False)
 
     def set_design_tool(self, mode):
         self._design_tool = mode
@@ -145,7 +146,7 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
             self._point_group_label = self.symmetry_label = ""
             self.setAccessibleDescription("")
             self.setToolTip("")
-            self.fit()
+            self.fit(notify_orientation=False)
             self.selection_changed.emit([])
             return
         self.bonds = display_bonds(molecule)
@@ -186,10 +187,10 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
             self._end_gesture()
             self.update()
         else:
-            self.fit()
+            self.fit(notify_orientation=False)
         self.selection_changed.emit([])
 
-    def fit(self):
+    def fit(self, *, notify_orientation=True):
         self._camera = (molecular_view(self.molecule.atoms, self.bonds, frame=self._frame)
                         if self.molecule is not None else CARTESIAN_AXES)
         self.yaw = self.pitch = 0.0
@@ -198,7 +199,13 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         if self._center_distances:
             self._update_fit_radius()
         self._end_gesture()
+        if notify_orientation:
+            self.orientation_changed.emit(self.orientation_matrix())
         self.update()
+
+    def orientation_matrix(self):
+        """World-to-view rotation, with screen right, screen up and depth as rows."""
+        return tuple(zip(*(self.transform(*axis) for axis in CARTESIAN_AXES)))
 
     def transform(self, x, y, z):
         return self.camera_transform(*in_frame(self._frame, x, y, z))
@@ -211,6 +218,7 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         """Carry a molecular viewing direction across viewports with different local frames."""
         self._camera = tuple(zip(*(other.transform(*axis) for axis in self._frame)))
         self.yaw = self.pitch = 0.
+        self.orientation_changed.emit(self.orientation_matrix())
         self.update()
 
     def _commit_orbit(self):
@@ -224,6 +232,7 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         self._camera = AXIS_VIEWS[axis]
         self.yaw = self.pitch = 0.
         self._end_gesture()
+        self.orientation_changed.emit(self.orientation_matrix())
         self.update()
 
     def rotate_view(self, axis, degrees):
@@ -240,6 +249,8 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         rows[first] = tuple(cosine * u - sine * v for u, v in zip(a, b))
         rows[second] = tuple(sine * u + cosine * v for u, v in zip(a, b))
         self._camera = tuple(rows)
+        if degrees % 360:
+            self.orientation_changed.emit(self.orientation_matrix())
         self.update()
 
     def _projection_scale(self):
