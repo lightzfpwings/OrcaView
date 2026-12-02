@@ -1,5 +1,6 @@
 """Desktop gating and real background output through the public command line."""
 
+from argparse import ArgumentParser
 import contextlib
 from dataclasses import replace
 import io
@@ -156,6 +157,25 @@ class DisplayCommandTests(unittest.TestCase):
             self.assertEqual(result, 2)
             self.assertIn("Unknown color pack", error)
             self.assertEqual(original, output.read_bytes())
+
+    @unittest.skipUnless(QImage, "Requires Qt offscreen renderer")
+    def test_gui_launch_defaults_to_result_for_xyz_and_orca_output(self):
+        from PySide6.QtWidgets import QApplication
+        from orcaview.gui.main_window import MainWindow
+
+        parser = ArgumentParser()
+        cli_render.add_gui_options(parser)
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        app = QApplication.instance() or QApplication([])
+        window = MainWindow()
+        self.addCleanup(window.close)
+        for file in (examples / "water.xyz", examples / "m5_orca/water-sp.out"):
+            with self.subTest(file=file.name):
+                cli_render._configure_window(window, parser.parse_args([str(file)]))
+                self.assertIs(window.workspace_tabs.currentWidget(), window.foundation_panel)
+                cli_render._configure_window(window, parser.parse_args([str(file), "--workspace", "input"]))
+                self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
+        app.processEvents()
 
     @unittest.skipUnless(QImage, "Requires Qt offscreen renderer")
     def test_gui_workspace_controls_and_empty_project_capture(self):

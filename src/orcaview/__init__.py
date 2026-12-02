@@ -1,6 +1,6 @@
 """OrcaView is a modular desktop workbench for ORCA."""
 
-__version__ = "0.1.0a92"
+__version__ = "0.1.0a93"
 ARCHITECTURE_VERSION = "prototype-1"
 LEGACY_PROJECT_SCHEMA_VERSION = 1
 DOCUMENT_PROJECT_SCHEMA_VERSION = 2

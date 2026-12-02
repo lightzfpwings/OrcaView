@@ -8,7 +8,7 @@ import re
 from orcaview.core.provenance import ArtifactRef
 from orcaview.io.babel_structure import read_xyz_frames
 from orcaview.results.optimization import optimization_runs
-from ._native_output import _NUMBER, _finite
+from ._output_geometry import _NUMBER, _finite
 from .log_properties import OptimizationFrame
 from .log_sections import job_sections
 

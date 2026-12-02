@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import re
 from typing import Optional, Sequence, Union
 
-from ._native_output import _NUMBER, _finite
+from ._output_geometry import _NUMBER, _finite
 
 
 Cell = Optional[Union[str, int, float]]

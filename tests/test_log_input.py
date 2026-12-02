@@ -163,14 +163,20 @@ class LogInputSettingsTests(unittest.TestCase):
         conflict, = log_input_settings(_echo("! B3LYP HF def2-SVP SP", *_COORDINATES))
         self.assertIsNone(conflict.calculation)
 
-    def test_interrupted_optimization_can_continue_from_its_last_completed_step(self):
+    def test_interrupted_optimization_opens_at_its_last_completed_step(self):
         root = Path(__file__).resolve().parents[1]
         full = (root / "artifacts/public/validation/ORCA-6.1.1-macOS-arm64/optfreq/job.out").read_text()
         partial = full[:full.index("FINAL ENERGY EVALUATION AT THE STATIONARY POINT")]
         with TemporaryDirectory() as tmp:
             source = Path(tmp, "interrupted.log")
             source.write_text(partial)
-            session = read_log_for_input(source)
-            last = max(session.log_report.optimization_frames, key=lambda f: f.energy_line)
-            self.assertEqual(session.molecule.atoms, last.atoms)
-            self.assertEqual(session.calculation.job_type, "OPT_FREQ")
+            for reader in (read_native_session, read_log_for_input):
+                with self.subTest(reader=reader.__name__):
+                    session = reader(source)
+                    self.assertEqual(session.calculation.job_type, "OPT_FREQ")
+                    last = max(session.log_report.optimization_frames, key=lambda f: f.energy_line)
+                    self.assertEqual(last.energy_line, 2196)
+                    self.assertEqual(session.molecule.atoms, last.atoms)
+                    energy, = (d for d in session.document.records()[1] if d.kind == "energy")
+                    self.assertEqual(energy.values, (-76.321265664267,))
+                    self.assertEqual(session.document.resolve(energy.geometry).molecule, session.molecule)

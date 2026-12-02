@@ -85,22 +85,25 @@ class OpenFileWindowTests(unittest.TestCase):
                 patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Discard):
             self._drop(window.design_panel.canvas, [QUrl.fromLocalFile(str(xyz))])
             self._wait(lambda: window.session.source_path == str(xyz.resolve()))
-            self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
+            self.assertIs(window.workspace_tabs.currentWidget(), window.foundation_panel)
             self.assertEqual(len(window.session.molecule.atoms), 3)
             project = Path(self.work.name, "saved.oview.json")
             with patch.object(QFileDialog, "getSaveFileName", return_value=(str(project), "")):
                 self.assertTrue(window.save_project_dialog())
 
             cases = (
-                (window.input_preview.viewport(), examples / "m5_orca/water-sp.out", window.input_page),
-                (window.foundation_panel.viewport, examples / "orbitals/OH.molden.input", window.orbital_panel),
-                (window.orbital_panel.viewport, examples / "orbitals/water-homo.cube", window.orbital_panel),
-                (window.orbital_panel.viewport, project, window.input_page),
+                (window.input_page, window.input_preview.viewport(),
+                 examples / "m5_orca/water-sp.out", window.foundation_panel),
+                (window.foundation_panel, window.foundation_panel.viewport,
+                 examples / "orbitals/OH.molden.input", window.orbital_panel),
+                (window.orbital_panel, window.orbital_panel.viewport,
+                 examples / "orbitals/water-homo.cube", window.orbital_panel),
+                (window.orbital_panel, window.orbital_panel.viewport, project, window.input_page),
             )
-            for target, path, page in cases:
+            for source_page, target, path, page in cases:
                 with self.subTest(path=path.name):
-                    if target is window.foundation_panel.viewport:
-                        window.workspace_tabs.setCurrentWidget(window.foundation_panel)
+                    window.workspace_tabs.setCurrentWidget(source_page)
+                    self.app.processEvents()
                     previous = window.session
                     self._drop(target, [QUrl.fromLocalFile(str(path))])
                     self._wait(lambda: window.session is not previous)
@@ -178,10 +181,11 @@ class OpenFileWindowTests(unittest.TestCase):
         project = Path(self.work.name) / "NMR.oview.json"
         panel = self.window.foundation_panel
 
-        def check_file(path, has_data):
+        def check_file(path, has_data, expected_page=panel):
             previous = self.window.session
             self._open(path)
             self._wait(lambda: self.window.session is not previous)
+            self.assertIs(self.window.workspace_tabs.currentWidget(), expected_page)
             self.window.workspace_tabs.setCurrentWidget(panel)
             self.app.processEvents()
             if has_data:
@@ -199,7 +203,7 @@ class OpenFileWindowTests(unittest.TestCase):
         check_file(nmr / "water-shield.out", True)
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(project), "")):
             self.assertTrue(self.window.save_project_dialog())
-        check_file(nmr / "water-shield.inp", False)
+        check_file(nmr / "water-shield.inp", False, self.window.input_page)
         check_file(project, True)
         check_file(root / "examples/water.xyz", False)
 
@@ -260,6 +264,7 @@ class OpenFileWindowTests(unittest.TestCase):
         choice = QMessageBox.StandardButton.Yes
         self._open(path)
         self._wait(lambda: self.window.session is not initial)
+        self.assertIs(self.window.workspace_tabs.currentWidget(), self.window.foundation_panel)
         head = self.window.session.document.head
         self.assertEqual([a.x for a in head.molecule.atoms], [0.1, 5.9])
         self.assertEqual(dict(head.provenance.parameters)["periodicity"], "removed")

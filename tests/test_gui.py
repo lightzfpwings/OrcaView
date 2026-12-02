@@ -358,7 +358,8 @@ class GuiTests(unittest.TestCase):
             ), encoding="utf-8")
             with patch.object(QFileDialog, "getOpenFileName", return_value=(str(xyz), "")):
                 self.window.open_xyz()
-            viewport = self.window.viewport
+            self.assertIs(self.window.workspace_tabs.currentWidget(), self.window.foundation_panel)
+            viewport = self.window.foundation_panel.viewport
             self.assertIn("C2v", viewport.symmetry_label)
             self.assertEqual(viewport.principal_axis.order, 2)
             self.assertAlmostEqual(abs(viewport.principal_axis.direction[0]), 1.)
@@ -371,10 +372,10 @@ class GuiTests(unittest.TestCase):
                 self.assertAlmostEqual(actual, expected)
             self.window._fit_active_view()
             self.assertEqual(viewport.transform(1., 0., 0.), initial)
-            self.window.workspace_tabs.setCurrentWidget(self.window.foundation_panel)
-            history = self.window.foundation_panel.viewport
-            self.assertEqual(history.symmetry_label, viewport.symmetry_label)
-            self.assertEqual(history.transform(1., 0., 0.), initial)
+            self.window.workspace_tabs.setCurrentWidget(self.window.input_page)
+            input_viewport = self.window.viewport
+            self.assertEqual(input_viewport.symmetry_label, viewport.symmetry_label)
+            self.assertEqual(input_viewport.transform(1., 0., 0.), initial)
             dst = Path(directory) / "water.inp"
             with patch.object(QFileDialog, "getSaveFileName", return_value=(str(dst), "")):
                 self.window.export_input()

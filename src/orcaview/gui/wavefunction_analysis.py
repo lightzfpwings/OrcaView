@@ -10,12 +10,11 @@ from threading import Event
 
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
-    QHeaderView, QLabel, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
+    QDialog, QFileDialog, QHBoxLayout, QLabel, QPushButton, QSplitter, QTableWidgetItem, QTabWidget,
+    QVBoxLayout,
 )
 
 from orcaview.cli_io import check_output
-from orcaview.gui.numeric_fields import DecimalField
 from orcaview.gui.file_dialogs import suggested_file
 from orcaview.gui.orbital_viewport import OrbitalViewport
 from orcaview.i18n import diagnostic_text, tr
@@ -23,32 +22,12 @@ from orcaview.io.atomic_file import write_bytes
 from orcaview.io.cube_export import write_field_cube
 from orcaview.io.esp_surface_export import write_esp_ply
 from orcaview.results.electrostatic_surface import map_esp_surface, prepare_esp_surface
-from orcaview.results.field_catalog import DEFAULT_DENSITY_LEVEL, DEFAULT_ESP_LIMIT, ESP_BLUE, ESP_RED, FIELD_SPECS
-from orcaview.results.localization_fields import FIELDS, field_cube
+from orcaview.results.field_catalog import DEFAULT_DENSITY_LEVEL, FIELD_SPECS
+from orcaview.results.localization_fields import field_cube
 from orcaview.results.natural_bonds import natural_bonds
 from orcaview.results.orbital_surface import make_cube_surface, make_orbital_surface
 from orcaview.results.wavefunction_density import OccupiedSpace, atomic_populations
-
-
-def _number(minimum, maximum, value, step, decimals=2):
-    box = DecimalField()
-    box.setDecimals(decimals)
-    box.setRange(minimum, maximum)
-    box.setSingleStep(step)
-    box.setValue(value)
-    box.setKeyboardTracking(False)
-    return box
-
-
-def _table():
-    table = QTableWidget()
-    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-    table.setAlternatingRowColors(True)
-    table.verticalHeader().hide()
-    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-    return table
+from orcaview.gui.wavefunction_pages import add_bond_page, add_field_page, add_population_page
 
 
 def _fill(table, headers, rows):
@@ -59,15 +38,6 @@ def _fill(table, headers, rows):
     for i, row in enumerate(rows):
         for j, value in enumerate(row):
             table.setItem(i, j, QTableWidgetItem(str(value)))
-
-
-def _form_page(tabs, name):
-    page = QWidget()
-    layout = QVBoxLayout(page)
-    form = QFormLayout()
-    layout.addLayout(form)
-    tabs.addTab(page, tr(name))
-    return form, layout
 
 
 class WavefunctionDialog(QDialog):
@@ -100,72 +70,9 @@ class WavefunctionDialog(QDialog):
         panes.setSizes([420, 570])
         layout.addWidget(panes, 1)
 
-        form, body = _form_page(self.tabs, "Real-space fields")
-        self.field = QComboBox()
-        for key, label in FIELDS.items():
-            self.field.addItem(tr(label), key)
-        self.field.insertItem(2, tr("ESP on electron density surface"), "surface-esp")
-        self.field.setItemData(self.field.findData("charge-density"),
-                               tr("Electronic charge is −e per electron. Nuclear point charges enter the ESP."),
-                               Qt.ItemDataRole.ToolTipRole)
-        self.spacing = _number(.025, 2., .20, .025, 3)
-        self.padding = _number(.10, 20., 2., .25)
-        self.level = _number(.00001, 1., .75, .05, 5)
-        for label, box in (("Field", self.field), ("Grid spacing (Å)", self.spacing),
-                           ("Grid margin (Å)", self.padding), ("Isovalue", self.level)):
-            form.addRow(tr(label), box)
-        self.field_form = form
-        self.level_label = form.labelForField(self.level)
-        self.color_limit = _number(.0001, 100., DEFAULT_ESP_LIMIT, .01, 4)
-        form.addRow(tr("ESP color limit ± (Eh/e)"), self.color_limit)
-        self.legend = QWidget()
-        legend = QVBoxLayout(self.legend)
-        legend.setContentsMargins(0, 4, 0, 4)
-        bar = QFrame()
-        bar.setFixedHeight(12)
-        bar.setStyleSheet(f"background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
-                          f"stop:0 rgb{ESP_RED}, stop:0.5 white, stop:1 rgb{ESP_BLUE});")
-        legend.addWidget(bar)
-        marks = QHBoxLayout()
-        self.red_mark, self.blue_mark = QLabel(), QLabel()
-        marks.addWidget(self.red_mark)
-        marks.addStretch()
-        marks.addWidget(QLabel("0"))
-        marks.addStretch()
-        marks.addWidget(self.blue_mark)
-        legend.addLayout(marks)
-        body.addWidget(self.legend)
-        self.legend.hide()
-        form.setRowVisible(self.color_limit, False)
-        self.field_info = QLabel()
-        self.field_info.setWordWrap(True)
-        body.addWidget(self.field_info)
-        body.addStretch()
-
-        form, body = _form_page(self.tabs, "Charges and spin")
-        self.method = QComboBox()
-        for key, label in (("mulliken", "Mulliken"), ("lowdin", "Löwdin"), ("npa", "Natural population (NPA)")):
-            self.method.addItem(tr(label), key)
-        form.addRow(tr("Method"), self.method)
-        self.pop_table = _table()
-        body.addWidget(self.pop_table, 1)
-        self.pop_info = QLabel()
-        self.pop_info.setWordWrap(True)
-        body.addWidget(self.pop_info)
-
-        form, body = _form_page(self.tabs, "Natural bond orbitals")
-        self.threshold = _number(.501, 1., .95, .01, 3)
-        form.addRow(tr("Minimum occupancy fraction"), self.threshold)
-        self.bond_view = QComboBox()
-        for key, label in (("bonds", "Lewis and antibonding orbitals"), ("all", "All orbitals"),
-                           ("e2", "Donor–acceptor E(2)")):
-            self.bond_view.addItem(tr(label), key)
-        form.addRow(tr("Show"), self.bond_view)
-        self.bond_table = _table()
-        body.addWidget(self.bond_table, 1)
-        self.bond_info = QLabel()
-        self.bond_info.setWordWrap(True)
-        body.addWidget(self.bond_info)
+        add_field_page(self)
+        add_population_page(self)
+        add_bond_page(self)
 
         self.status = QLabel()
         self.status.setWordWrap(True)

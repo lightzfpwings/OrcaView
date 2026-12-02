@@ -2,19 +2,19 @@
 
 OrcaView is a desktop and command-line workbench for ORCA. It connects molecular design, input preparation and analysis of calculation outputs. An energy can be traced to its optimization step and log line, and an atomic property can be displayed on the geometry to which it belongs.
 
-**OrcaView 0.1.0a92** is an alpha release targeting ORCA 6.1.1. Windows updates now clean up verified leftovers from earlier releases. Opening an ORCA output loads the selected job’s geometry and calculation settings into the Input panel for a follow-up calculation. [Release notes and downloads](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a92)
+**OrcaView 0.1.0a93** is an alpha release targeting ORCA 6.1.1. XYZ structures and ORCA outputs open in Result. For Opt and OptTS jobs, the structure, energy and optimization curve open at the last step with matching data. Use **Continue in Input** to prepare a follow-up calculation. [Release notes and downloads](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a93)
 
 ## Install
 
 | Platform | Package | Launch |
 | --- | --- | --- |
-| Windows x64 | [Portable ZIP](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a92/OrcaView-0.1.0a92-Windows-x64-portable.zip) | Extract into a dedicated folder and open `OrcaView.exe`. |
-| macOS on Apple Silicon | [Disk image](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a92/OrcaView-0.1.0a92.macOS-arm64.dmg) | Drag `OrcaView.app` into Applications. Copy `Examples/` to a writable folder. |
-| Linux x86-64 | [Portable tar.gz](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a92/OrcaView-0.1.0a92-Linux-x86_64.tar.gz) | Extract and run `./OrcaView` from the extracted folder on a graphical desktop. |
+| Windows x64 | [Portable ZIP](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a93/OrcaView-0.1.0a93-Windows-x64-portable.zip) | Extract into a dedicated folder and open `OrcaView.exe`. |
+| macOS on Apple Silicon | [Disk image](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a93/OrcaView-0.1.0a93.macOS-arm64.dmg) | Drag `OrcaView.app` into Applications. Copy `Examples/` to a writable folder. |
+| Linux x86-64 | [Portable tar.gz](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a93/OrcaView-0.1.0a93-Linux-x86_64.tar.gz) | Extract and run `./OrcaView` from the extracted folder on a graphical desktop. |
 
-All three packages include Python, Qt, Open Babel, FFmpeg, the WebGPU renderer and 31 example files. Drawing structures, generating inputs and reading existing results work offline. Running a new calculation requires a separate ORCA installation. The local job runner supports macOS and Linux. The macOS app uses an ad hoc signature. [SHA-256 checksums](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a92/SHA256UMS.txt) · [macOS opening instructions](https://support.apple.com/en-us/102445)
+All three packages include Python, Qt, Open Babel, FFmpeg, the WebGPU renderer and 31 example files. Drawing structures, generating inputs and reading existing results work offline. Running a new calculation requires a separate ORCA installation. The local job runner supports macOS and Linux. The macOS app uses an ad hoc signature. [SHA-256 checksums](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a93/SHA256UMS.txt) · [macOS opening instructions](https://support.apple.com/en-us/102445)
 
-English is built in. The language pack adds German, Japanese, Simplified Chinese and Traditional Chinese. The color pack provides Contrast, Pastel and Grayscale element palettes. [Language pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a92/OrcaView-Extensions-01-Language-0.1.0a92.zip) · [Color pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a92/OrcaView-Extensions-02-Color-0.1.0a92.zip) · [Installation and authoring](docs/extensions/README.md)
+English is built in. The language pack adds German, Japanese, Simplified Chinese and Traditional Chinese. The color pack provides Contrast, Pastel and Grayscale element palettes. [Language pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a93/OrcaView-Extensions-01-Language-0.1.0a93.zip) · [Color pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a93/OrcaView-Extensions-02-Color-0.1.0a93.zip) · [Installation and authoring](docs/extensions/README.md)
 
 ## Molecular structures and geometry
 
@@ -75,4 +75,4 @@ The updater replaces the whole dedicated installation folder on Windows and Linu
 
 For a paper using OrcaView, cite the software version used to prepare the inputs or figures and report the ORCA version and electronic-structure settings for the calculation. [Software citation](CITATION.cff)
 
-OrcaView is distributed under the MIT license. Bundled third-party libraries have their own licenses. [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [FFmpeg and x264 sources and build records](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a92/OrcaView-ThirdParty-FFmpeg-0.1.0a92.zip)
+OrcaView is distributed under the MIT license. Bundled third-party libraries have their own licenses. [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [FFmpeg and x264 sources and build records](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a93/OrcaView-ThirdParty-FFmpeg-0.1.0a93.zip)

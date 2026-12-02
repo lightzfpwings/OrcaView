@@ -87,7 +87,11 @@ class OptimizationTrajectoryTests(unittest.TestCase):
         self.assertEqual([frame.atoms[1].z for frame in resolved], [1, 2])
 
     def test_project_keeps_xyz_coordinates_when_original_files_are_missing(self):
-        self.log.write_text(_LOG, encoding="utf-8")
+        log = _LOG.replace("GEOMETRY OPTIMIZATION CYCLE 1", "Total Charge Charge ... 0\n"
+                           "Multiplicity Mult ... 1\nGEOMETRY OPTIMIZATION CYCLE 1")
+        log = log.replace("****ORCA TERMINATED NORMALLY****", "SCF HESSIAN\nFINAL SINGLE POINT ENERGY -80\n"
+                          "****ORCA TERMINATED NORMALLY****")
+        self.log.write_text(log, encoding="utf-8")
         self.path.write_text(_xyz("calculation 1", self.valid), encoding="utf-8")
         session = load_session(self.log)
         project = self.log.with_suffix(".oview.json")
@@ -95,4 +99,12 @@ class OptimizationTrajectoryTests(unittest.TestCase):
         self.log.unlink()
         self.path.unlink()
         self.assertEqual(json.loads(project.read_text())["schema_version"], 18)
-        self.assertEqual(load_project(project).log_report.optimization_frames, session.log_report.optimization_frames)
+        restored = load_project(project)
+        self.assertEqual(restored.log_report.optimization_frames, session.log_report.optimization_frames)
+        self.assertEqual(restored.molecule.atoms[1].z, 3)
+        energy, = restored.document.records()[1]
+        self.assertEqual(energy.values, (-74.300000000003,))
+        frame = restored.document.resolve(energy.geometry)
+        self.assertEqual(frame.molecule, restored.molecule)
+        self.assertEqual(dict(frame.provenance.parameters)["trajectory_frame"], "3")
+        self.assertEqual(frame.provenance.parents[1].path_hint, str(self.path.resolve()))

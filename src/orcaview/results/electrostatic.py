@@ -14,7 +14,7 @@ import numpy as np
 from orcaview.core.elements import ATOMIC_NUMBERS
 from orcaview.core.units import BOHR_IN_ANGSTROM
 from orcaview.results.orbital_analysis import _angular_matrix
-from orcaview.results.orbital_surface import _check_cancel
+from orcaview.results._numeric import _check_cancel
 from orcaview.results.wavefunction_density import OccupiedSpace
 
 

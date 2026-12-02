@@ -132,7 +132,7 @@ class WorkspaceHandoffTests(unittest.TestCase):
             self.assertTrue(w.find_method_action.isEnabled() and w.method.isEnabled())
             self.assertEqual(w.input_preview.toPlainText(), session.input_text())
 
-    def test_empty_project_reopens_in_design_and_opening_structure_restores_input(self):
+    def test_empty_project_reopens_in_design_and_opening_xyz_enables_input(self):
         w = self.window
         design = w.design_panel
         w.workspace_tabs.setCurrentWidget(design)
@@ -153,6 +153,8 @@ class WorkspaceHandoffTests(unittest.TestCase):
                 with patch.object(QFileDialog, "getOpenFileName", return_value=("examples/water.xyz", "")):
                     w.open_file()
                 self.assertEqual(len(w.session.molecule.atoms), 3)
+                self.assertIs(w.workspace_tabs.currentWidget(), w.foundation_panel)
+                w.workspace_tabs.setCurrentWidget(w.input_page)
                 self.assertTrue(w.bottom_dock.isVisible() and w.inspector_dock.isVisible())
                 self.assertTrue(w.export_button.isEnabled())
                 self.assertEqual(w.input_preview.toPlainText(), w.session.input_text())

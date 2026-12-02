@@ -296,7 +296,7 @@ def render_spectrum_image(args):
     from orcaview.cli_io import load_session
     from orcaview.gui.nmr_couplings import CouplingFigure
     from orcaview.gui.result_display import report_text
-    from orcaview.gui.spectrum_plot import SpectrumFigure, save_spectrum_figure
+    from orcaview.gui.spectrum_figure import SpectrumFigure, save_spectrum_figure
     from orcaview.gui.spectrum_preview_export import save_spectrum_png
 
     table = _selected_spectrum(args, load_session(Path(args.input)).log_report)

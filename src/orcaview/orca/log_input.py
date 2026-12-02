@@ -6,7 +6,7 @@ from typing import Optional
 
 from ..core.models import CalculationSpec, Molecule
 from ..core.units import BOHR_IN_ANGSTROM
-from ._native_output import _coordinate_headings, _electronic_state, _input_echo, cartesian_atoms
+from ._output_geometry import _coordinate_headings, _electronic_state, _input_echo, cartesian_atoms
 from ._preview_deck import _tokens, block_fields
 from .input import inline_coordinate
 from .log_sections import SUBJOB, job_sections

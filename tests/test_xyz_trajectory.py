@@ -101,6 +101,7 @@ class TrajectoryFileUiTests(unittest.TestCase):
             app.processEvents()
             dialog = window._trajectory_dialog
             self.assertTrue(dialog.isVisible())
+            self.assertIs(window.workspace_tabs.currentWidget(), window.foundation_panel)
             self.assertEqual(dialog.preview.viewport.molecule.atoms[0].z, 0)
             dialog.frame_number.setValue(2)
             self.assertEqual(dialog.slider.value(), 2)

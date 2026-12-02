@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from orcaview.core.provenance import ArtifactRef
 from orcaview.io.babel_structure import XYZFrame, read_xyz_frames
-from ._native_output import _NUMBER, _finite
+from ._output_geometry import _NUMBER, _finite
 from .neb import neb_iteration_logs, parse_neb_paths
 
 

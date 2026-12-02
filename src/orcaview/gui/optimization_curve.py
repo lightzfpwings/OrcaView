@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from orcaview.core.models import Molecule
 from orcaview.gui.result_display import report_text
 from orcaview.gui.result_table import enable_table_copy
-from orcaview.gui.spectrum_plot import axis_ticks
+from orcaview.gui.spectrum_figure import axis_ticks
 from orcaview.gui.trajectory_dialog import FramePreview, result_frame_selection
 from orcaview.i18n import tr
 
@@ -195,6 +195,7 @@ class OptimizationCurveDialog(QDialog):
         self.table.cellDoubleClicked.connect(lambda row, _column: self._show_frame(row))
         self.table.currentCellChanged.connect(self._select_point)
         self.units.currentIndexChanged.connect(self._set_scale)
+        self.run_choice.setCurrentIndex(len(runs) - 1)
         self.run_choice.currentIndexChanged.connect(self._set_run)
         self._set_run(self.run_choice.currentIndex())
 
@@ -215,9 +216,13 @@ class OptimizationCurveDialog(QDialog):
                 item = QTableWidgetItem(value)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.table.setItem(i, col, item)
-        self.table.selectRow(len(points) - 1)
+        last_frame = next((row for row in reversed(range(len(points))) if points[row].line in self.frames), None)
+        if last_frame is not None:
+            self._show_frame(last_frame)
+        else:
+            self.table.selectRow(len(points) - 1)
+            self.preview.show_structure(None, tr("Double-click a point or energy to view its structure."))
         self._select_point(self.table.currentRow())
-        self.preview.show_structure(None, tr("Double-click a point or energy to view its structure."))
 
     def _select_point(self, row):
         self.plot.row = row

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from orcaview.core.elements import ATOMIC_NUMBERS
-from orcaview.results.orbital_surface import _check_cancel
+from orcaview.results._numeric import _check_cancel
 
 
 @lru_cache(maxsize=1)

@@ -2,8 +2,8 @@
 
 import math
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSizeF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication
 
 from orcaview.core.geometry import connected_component, display_bonds
@@ -11,12 +11,12 @@ from orcaview.core.models import COORDINATE_STYLES
 from orcaview.core.polymer_backbone import topology_roles, validate_backbone_links, validate_polymer_roles
 from orcaview.gui.backbone_ink import prepare_ink
 from orcaview.gui.backbone_trace import chain_paths, project_trace
-from orcaview.gui.bond_drawing import aromatic_ring_paths, bond_half_width, draw_bond, ring_center
+from orcaview.gui.bond_drawing import aromatic_ring_paths, bond_half_width
 from orcaview.gui.design_picking import MoleculeEditView, distance_to_segment, polymer_wheel_zoom
 from orcaview.i18n import tr
+from orcaview.gui.sketch_paint import SKETCH_PAPER, draw_sketch
 
 
-_PAPER = QColor("#FFFDF9")
 _LABEL_COLORS = {"O": "#B84138", "N": "#3265A7", "S": "#856224", "Cl": "#237B54",
                  "F": "#237B54", "Br": "#8F5141", "I": "#79559B", "P": "#AA5729"}
 _CHAIN_COLORS = ("#17767D", "#A04A69", "#456AB0", "#A26628")
@@ -409,116 +409,17 @@ class DesignCanvas(MoleculeEditView):
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setBackgroundMode(Qt.BGMode.TransparentMode)
-            self._draw_molecule(painter, interactive=False)
+            draw_sketch(self, painter, interactive=False)
         finally:
             painter.restore()
-
-    def _draw_molecule(self, painter, *, interactive):
-        ink = QColor("#3E4141")
-        positions = self._atom_positions()
-        ink_lines = self._ink
-        if interactive and self._drag is not None:
-            raw = list(self._raw_positions)
-            if self._rotation_center is not None:
-                transform = QTransform().rotate(-self._rotation_degrees(self._drag))
-                for index in self._fragment:
-                    offset = raw[index] - self._rotation_center
-                    raw[index] = self._rotation_center + transform.map(offset)
-            else:
-                for index in self._fragment or (self._pressed,):
-                    raw[index] = raw[index] + self._drag
-            positions, ink_lines = self._trace_projection(raw)
-        font = self.font()
-        font.setPixelSize(17)
-        font.setBold(True)
-        painter.setFont(font)
-        hover = self._refresh_hover() if interactive else ()
-        selected_indices = set(self.selected) if interactive else set()
-        label_indices = self._paint_order
-        stroke, spacing = (1., 2.) if self._compact else (1.8, 4.2)
-        if self._compact or self._chain_colors:
-            focus = selected_indices.copy() if len(selected_indices) <= 2 else set()
-            if len(hover) == 1:
-                focus.add(hover[0])
-            label_indices = [i for i in self._paint_order
-                             if i in focus or (not self._compact and i not in self._chain_colors)]
-        boxes, masks = {}, {}
-        metrics = painter.fontMetrics()
-        for i in label_indices:
-            width = max(23, metrics.horizontalAdvance(self.molecule.atoms[i].element) + 7)
-            p = positions[i]
-            boxes[i] = QRectF(p.x() - width / 2, p.y() - 12, width, 24)
-            masks[i] = QSizeF(width / 2 + 1, 13)
-        dot_radius = max(1.1, min(2.8, .19 * self._scale()))
-        painter.save()
-        if not interactive and (self._ordinary_bonds or ink_lines) and boxes:
-            # Cut the underlying bond layer away, including any unrelated bond
-            # crossing a label. The holes retain the caller's actual background.
-            labels = QPainterPath()
-            labels.setFillRule(Qt.FillRule.WindingFill)
-            for box in boxes.values():
-                labels.addRoundedRect(box, 6, 6)
-            visible = QPainterPath()
-            visible.addRect(QRectF(self.rect()))
-            painter.setClipPath(visible.subtracted(labels), Qt.ClipOperation.IntersectClip)
-        for line in ink_lines:
-            line.paint(painter, highlighted=hover in ((line.a, line.b), (line.b, line.a)))
-        for bond in self._ordinary_bonds:
-            if hover == (bond.a, bond.b):
-                span = positions[bond.b] - positions[bond.a]
-                width = bond_half_width(bond.order, bond.style, stroke, spacing, math.hypot(span.x(), span.y()))
-                painter.setPen(QPen(QColor("#A2DCD7"), 2 * width + 9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                painter.drawLine(positions[bond.a], positions[bond.b])
-            draw_bond(painter, positions[bond.a], positions[bond.b], bond.order, bond.style, ink, stroke, spacing,
-                      clearance=(masks.get(bond.a, dot_radius), masks.get(bond.b, dot_radius)),
-                      interior=ring_center(self._aromatic_paths.get(bond), positions))
-        painter.restore()
-        if interactive and self._bond_tip is not None:
-            draw_bond(painter, positions[self._pressed], self._bond_tip, self.bond_order, self.bond_style,
-                      QColor("#9F5970"), 1.6, 4.2, clearance=(masks.get(self._pressed, dot_radius), 0))
-        if self._compact or self._chain_colors:
-            # Keep atoms and bonds visible beneath the focused element labels.
-            colors = {"C": "#4C5353", "H": "#9BA2A2", **self._label_colors}
-            for i in self._paint_order:
-                if not self._compact and i not in self._chain_colors:
-                    continue
-                element = self.molecule.atoms[i].element
-                selected = i in selected_indices
-                if i in self._trace_nodes and not selected:
-                    continue
-                painter.setPen(QPen(QColor("#9F5970"), 1.5) if selected else Qt.PenStyle.NoPen)
-                if i in self._chain_colors:
-                    painter.setBrush(self._chain_colors[i])
-                    radius = 2.3
-                else:
-                    painter.setBrush(QColor(colors.get(element, "#394445")))
-                    radius = dot_radius * (.65 if element == "H" else 1.)
-                radius += int(selected)
-                painter.drawEllipse(positions[i], radius, radius)
-        for i in label_indices:
-            el = self.molecule.atoms[i].element
-            box = boxes[i]
-            if interactive:
-                selected = i in selected_indices
-                background = _PAPER
-                if hover == (i,):
-                    background = QColor("#D8F1EC")
-                    painter.setPen(QPen(QColor("#157D7B"), 1.7))
-                    painter.setBrush(background)
-                    painter.drawRoundedRect(box.adjusted(-3, -3, 3, 3), 8, 8)
-                painter.setPen(QPen(QColor("#9F5970"), 1.5) if selected else Qt.PenStyle.NoPen)
-                painter.setBrush(QColor("#F6E7EC") if selected else background)
-                painter.drawRoundedRect(box, 6, 6)
-            painter.setPen(QColor(self._label_colors.get(el, "#394445")))
-            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, el)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), _PAPER)
+        painter.fillRect(self.rect(), SKETCH_PAPER)
         if self.molecule is None:
             return
-        self._draw_molecule(painter, interactive=True)
+        draw_sketch(self, painter, interactive=True)
         if self._box is not None:
             painter.setPen(QPen(QColor("#904359"), 1, Qt.PenStyle.DashLine))
             painter.setBrush(QColor(144, 67, 89, 30))

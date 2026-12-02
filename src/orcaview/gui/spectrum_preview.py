@@ -12,10 +12,10 @@ from PySide6.QtWidgets import QPushButton, QSizePolicy, QVBoxLayout, QWidget
 from orcaview.gui import typography
 from orcaview.gui.nmr_couplings import CouplingFigure, CouplingPlotDialog, draw_pairs
 from orcaview.gui.result_display import report_text
-from orcaview.gui.spectrum_plot import (
-    PlotProfile, PlotStyle, ProfileSampler, SpectrumFigure, SpectrumPlotDialog,
-    choose_spectrum_image, draw_traces, plot_title,
-)
+from orcaview.gui.spectrum_figure import SpectrumFigure, choose_spectrum_image, draw_traces, plot_title
+from orcaview.gui.spectrum_plot import SpectrumPlotDialog
+from orcaview.gui.spectrum_sampler import ProfileSampler
+from orcaview.results.spectrum_profile import PlotProfile, PlotStyle
 from orcaview.gui.spectrum_preview_export import capture_preview
 from orcaview.i18n import tr
 from orcaview.orca.log_spectra import SpectrumTable

@@ -87,12 +87,17 @@ def active_log_job(session):
     return dict(origin.parameters).get("job", "") if origin.kind == "orca-log-job" else ""
 
 
+def _last_optimization_frame(frames, start, end):
+    return max((frame for frame in frames if start < frame.energy_line <= end),
+               key=lambda frame: frame.energy_line, default=None)
+
+
 def _last_optimization_geometry(report, start, end, settings):
     if settings is None or settings.charge is None or settings.multiplicity is None:
         return None
     # A completed optimization step is usable even when the run stopped before the stationary point.
-    frames = (f for f in report.optimization_frames if f.geometry_line and start < f.geometry_line < f.energy_line <= end)
-    latest = max(frames, key=lambda f: f.energy_line, default=None)
+    frames = (f for f in report.optimization_frames if f.geometry_line is not None and start < f.geometry_line)
+    latest = _last_optimization_frame(frames, start, end)
     if latest is not None:
         return latest.atoms, settings.charge, settings.multiplicity, latest.geometry_line - start
 
@@ -134,8 +139,9 @@ def read_native_session(path: Path, confirmation=None, *, for_input=False, expec
     periodic = re.search(rb"(?im)^\s*(?:periodic boundary conditions?|pbc)\s*[.:=]*\s*(?:true|on|yes|enabled|3d|2d|1d)\b", raw)
     if periodic and confirmation is None:
         return PeriodicFile(raw)
+    text = raw.decode("utf-8-sig")
     if periodic:
-        geometry = reported_geometry(raw.decode("utf-8-sig"))
+        geometry = reported_geometry(text)
         if geometry is None:
             raise ValueError(tr("No Cartesian coordinates could be identified in the log to display a finite structure."))
         atoms, charge, mult, _ = geometry
@@ -143,43 +149,68 @@ def read_native_session(path: Path, confirmation=None, *, for_input=False, expec
         source = ArtifactRef.from_bytes(raw, "orca-out", str(path))
         opened = OpenedStructure(StructureRecord(mol, removed_periodicity=True), source)
         if for_input:
-            report = parse_log_report(raw.decode("utf-8-sig"), source)
+            report = parse_log_report(text, source)
             settings = report.settings_for_job("")
             session = opened.session(settings.calculation if settings and settings.calculation else CalculationSpec())
             session.log_report = LogReport(source, (), (), report.status, input_settings=report.input_settings)
             return session
         return opened
     inspection = inspect_orca_bytes(path, raw)
-    text = raw.decode("utf-8-sig")
     lines = text.splitlines()
     sections = job_sections(lines)
     report = _read_log_report(path, lines, inspection.artifact, sections)
     settings = report.settings_for_job("")
+    optimization = None
     if inspection.importable:
         result = commit_orca_output(inspection)
         document, frame = result.document, result.frame
         line = inspection.evidence.geometry_line
     else:
         single = len(sections) == 1 and all(issue.code != "multiple_jobs" for issue in inspection.issues)
-        geometry = reported_geometry(text) if single else None
-        if for_input and geometry is None:
-            if single:
-                geometry = _last_optimization_geometry(report, 0, len(lines), settings)
-            elif len(sections) > 1:
-                jobs = _input_jobs(path, lines, sections, report)
-                if jobs:
-                    return LogJobChoices(report, jobs)
+        geometry = None
+        if single:
+            state = inspection.evidence.charge, inspection.evidence.multiplicity
+            if None in state and settings is not None:
+                state = settings.charge, settings.multiplicity
+            if None not in state:
+                optimization = _last_optimization_frame(report.optimization_frames, 0, len(lines))
+            geometry = ((optimization.atoms, *state, optimization.geometry_line) if optimization is not None
+                        else reported_geometry(text))
+        elif for_input and len(sections) > 1:
+            jobs = _input_jobs(path, lines, sections, report)
+            if jobs:
+                return LogJobChoices(report, jobs)
         if geometry is None:
             if report.properties or report.spectra or report.irc_paths or report.neb_paths or report.input_settings:
                 return report
             raise OrcaImportError(inspection.issues)
         atoms, charge, mult, line = geometry
         molecule = Molecule(path.stem, atoms, charge=charge, multiplicity=mult)
-        origin = Provenance("orca-log-geometry", parents=(report.source,), parameters=(("geometry_line", str(line)),))
+        parents = (report.source,)
+        if line is None:
+            parents += (optimization.trajectory_source,)
+            location = ("trajectory_frame", str(optimization.trajectory_frame))
+        else:
+            location = ("geometry_line", str(line))
+        parameters = (location,)
+        frame_line = line
+        if optimization is not None:
+            parameters += (("energy_line", str(optimization.energy_line)),)
+            frame_line = frame_line or optimization.energy_line
+        origin = Provenance("orca-log-geometry", parents=parents, parameters=parameters)
         document = MoleculeDocument.from_molecule(molecule, origin)
-        frame = document.add_frame(document.head.ref, f"orca-out:{report.source.sha256}:{line}",
+        frame = document.add_frame(document.head.ref, f"orca-out:{report.source.sha256}:{frame_line}",
                                    molecule, document.head.atom_ids, origin)
-    _add_populations(lines, report.source, document, frame, line)
+    if optimization is not None:
+        energy = next(p for p in report.properties if p.line == optimization.energy_line
+                      and p.label == "Final single-point energy")
+        quality = ("orca-final-single-point-energy",)
+        if "Wavefunction not fully converged" in energy.context:
+            quality += ("wavefunction-not-fully-converged",)
+        document.add_dataset(ResultDataset("energy", frame.ref, frame.provenance, "float64", (), "hartree",
+                                           (energy.value,), quality=quality))
+    if line is not None:
+        _add_populations(lines, report.source, document, frame, line)
     spec = settings.calculation if settings is not None else None
     session = Session.from_document(document, spec or CalculationSpec(), str(path))
     session.log_report = report

@@ -11,6 +11,34 @@ from orcaview.core.elements import ATOMIC_NUMBERS
 CARTESIAN_AXES = ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
 
 
+def principal_frame(direction):
+    """Rows of a right-handed basis, expressed in the input coordinate system."""
+    if direction is None:
+        return CARTESIAN_AXES
+    # Keep the input x direction as far as the new z direction allows.
+    reference = CARTESIAN_AXES[0] if abs(direction[0]) < 0.95 else CARTESIAN_AXES[1]
+    component = sum(a * b for a, b in zip(reference, direction))
+    projected = tuple(a - component * b for a, b in zip(reference, direction))
+    length = math.hypot(*projected)
+    x = tuple(value / length for value in projected)
+    a, b, c = direction
+    y = (b * x[2] - c * x[1], c * x[0] - a * x[2], a * x[1] - b * x[0])
+    return x, y, direction
+
+
+def in_frame(rows, x, y, z):
+    return tuple(a * x + b * y + c * z for a, b, c in rows)
+
+
+def orbit(x, y, z, yaw, pitch):
+    x, z = x * math.cos(yaw) + z * math.sin(yaw), -x * math.sin(yaw) + z * math.cos(yaw)
+    y, z = y * math.cos(pitch) - z * math.sin(pitch), y * math.sin(pitch) + z * math.cos(pitch)
+    return x, y, z
+
+
+ORBIT_RADIANS_PER_PIXEL = .012
+
+
 def _tilt(first, second, angle):
     c, s = math.cos(angle), math.sin(angle)
     return tuple(c * a + s * b for a, b in zip(first, second))

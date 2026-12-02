@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from orcaview.core.models import Molecule
 from orcaview.gui.result_display import report_text
 from orcaview.gui.result_table import enable_table_copy
-from orcaview.gui.spectrum_plot import axis_ticks
+from orcaview.gui.spectrum_figure import axis_ticks
 from orcaview.gui.trajectory_dialog import FramePreview, result_frame_selection
 from orcaview.i18n import tr
 

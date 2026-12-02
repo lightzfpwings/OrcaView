@@ -5,7 +5,7 @@ from typing import Tuple
 
 from orcaview.core._validation import finite_number, integer, nonempty
 from orcaview.core.models import Atom
-from ._native_output import _COORDINATE_HEADING, _finite, cartesian_atoms
+from ._output_geometry import _COORDINATE_HEADING, _finite, cartesian_atoms
 from .log_spectra import _frequencies, _next_content
 
 

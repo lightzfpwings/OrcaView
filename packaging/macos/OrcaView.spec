@@ -41,6 +41,7 @@ analysis = Analysis(
     [str(packaging_dir / "launcher.py")],
     pathex=[str(source)],
     datas=[(str(source / "orcaview" / "gui" / "assets" / "orcaview.png"), "orcaview/gui/assets"),
+           (str(source / "orcaview" / "core" / "data" / "manual_sections.json"), "orcaview/core/data"),
            (str(source / "orcaview" / "gui" / "assets" / "*.svg"), "orcaview/gui/assets"),
            (str(source / "orcaview" / "results" / "data"), "orcaview/results/data"),
            (str(babel_data), "openbabel/share/openbabel"), *copy_metadata("openbabel"), *notices],

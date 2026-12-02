@@ -9,7 +9,7 @@ from orcaview.core.volume_grid import VolumeGrid
 from orcaview.io.cube import CubeData, CubeField
 from orcaview.results.electrostatic import ElectrostaticPotential
 from orcaview.results.field_catalog import FIELD_SPECS
-from orcaview.results.orbital_surface import _check_cancel
+from orcaview.results._numeric import _check_cancel
 from orcaview.results.wavefunction_density import OccupiedSpace
 
 

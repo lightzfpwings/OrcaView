@@ -8,7 +8,7 @@ from typing import Iterable, Optional, Sequence, Tuple, Union
 from orcaview.core._validation import integer
 from orcaview.core.models import Atom
 from orcaview.core.provenance import ArtifactRef
-from ._native_output import _COORDINATE_HEADING, _NUMBER, _finite, cartesian_atoms
+from ._output_geometry import _COORDINATE_HEADING, _NUMBER, _finite, cartesian_atoms
 
 
 @dataclass(frozen=True)

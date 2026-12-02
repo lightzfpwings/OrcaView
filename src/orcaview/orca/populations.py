@@ -6,8 +6,9 @@ from math import fsum, isclose
 import re
 
 from orcaview.core.elements import ATOMIC_NUMBERS
-from ._native_output import (
-    _COORDINATE_HEADING, _DASHES, _ELEMENT, _NUMBER, _finite, _table, bohr_nuclear_charges, population_tables,
+from ._native_output import population_tables
+from ._output_geometry import (
+    _COORDINATE_HEADING, _DASHES, _ELEMENT, _NUMBER, _finite, _table, bohr_nuclear_charges,
 )
 
 

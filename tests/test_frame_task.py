@@ -74,6 +74,18 @@ class NewFrameTaskTests(unittest.TestCase):
         window._read_future.result(timeout=10)
         window._finish_read()
         window.dirty = False
+        panel = window.foundation_panel
+        self.assertIs(window.workspace_tabs.currentWidget(), panel)
+        self.assertAlmostEqual(panel.viewport.molecule.atoms[0].z, -.009906)
+        energy = window.session.document.dataset(panel._dataset_id)
+        self.assertEqual(energy.values, (-76.321268537024,))
+        self.assertEqual(energy.geometry, panel.selected_snapshot.ref)
+        panel.curve_button.click()
+        curve = panel._curve_dialog
+        self.assertEqual(curve.table.currentRow(), curve.table.rowCount() - 1)
+        self.assertEqual(curve.preview.viewport.molecule.atoms, panel.viewport.molecule.atoms)
+        curve.close()
+        panel.continue_input_button.click()
         self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
         self.assertIs(window.tabs.currentWidget(), window.input_preview)
         self.assertAlmostEqual(window.viewport.molecule.atoms[0].z, -.009906)
@@ -83,10 +95,8 @@ class NewFrameTaskTests(unittest.TestCase):
         self.assertEqual(window.cores.value(), 1)
         self.assertEqual(window.maxcore.value(), 500)
         window.maxcore.setValue(768)
-        panel = window.foundation_panel
         window.workspace_tabs.setCurrentWidget(panel)
         panel.curve_button.click()
-        curve = panel._curve_dialog
         curve._show_frame(1)
         curve.preview.use_frame_button.click()
         task, = self.app._frame_task_windows
@@ -117,6 +127,8 @@ class NewFrameTaskTests(unittest.TestCase):
             window._read_future.result(timeout=10)
             window._finish_read()
             self.addCleanup(setattr, window, "dirty", False)
+            self.assertIs(window.workspace_tabs.currentWidget(), window.foundation_panel)
+            window.foundation_panel.continue_input_button.click()
             self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
             self.assertEqual((window.method.currentData(), window.basis.currentData(),
                               window.scf_convergence.currentData()), ("HF", "def2-SVP", "TightSCF"))
@@ -162,10 +174,16 @@ class NewFrameTaskTests(unittest.TestCase):
                         f"---------------------\nH 0 0 0\nH 0 0 {distance}\n\nNumber of atoms .... 2\n"
                         "FINAL SINGLE POINT ENERGY -1\n")
             path.write_text(section(1, "HF STO-3G SP", .75, 2) + section(2, "PBE def2-TZVP Opt", .88, 5))
-            with patch.object(QInputDialog, "getItem", return_value=("Job 2", True)):
+            with patch.object(QInputDialog, "getItem", return_value=("Job 2", True)) as choose:
                 window.open_file_path(path)
                 window._read_future.result(timeout=10)
                 window._finish_read()
+                choose.assert_not_called()
+                self.assertIs(window.workspace_tabs.currentWidget(), window.foundation_panel)
+                window.foundation_panel.continue_input_button.click()
+                window._read_future.result(timeout=10)
+                window._finish_read()
+                choose.assert_called_once()
             self.assertIs(window.workspace_tabs.currentWidget(), window.input_page)
             self.assertEqual((window.method.currentData(), window.basis.currentData(), window.job.currentData(),
                               window.cores.value(), window.maxcore.value()), ("PBE", "def2-TZVP", "OPT", 5, 768))

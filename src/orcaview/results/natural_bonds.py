@@ -9,7 +9,7 @@ import numpy as np
 from orcaview.io.molden_orbitals import MolecularOrbital, MoldenOrbitals
 from orcaview.results.orbital_analysis import OrbitalAnalysis
 from orcaview.results.orbital_nao import nao_basis
-from orcaview.results.orbital_surface import _check_cancel
+from orcaview.results._numeric import _check_cancel
 from orcaview.results.wavefunction_density import OccupiedSpace
 
 

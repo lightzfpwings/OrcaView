@@ -7,7 +7,7 @@ import re
 
 from orcaview.core.provenance import ArtifactRef
 from orcaview.io.babel_structure import read_xyz_frames
-from ._native_output import _NUMBER, _finite
+from ._output_geometry import _NUMBER, _finite
 from .irc import _IRC_ENERGY_TOLERANCE
 
 

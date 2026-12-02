@@ -5,87 +5,20 @@ import math
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QHBoxLayout, QHeaderView,
-    QLabel, QPushButton, QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-)
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import QColorDialog, QTableWidgetItem, QWidget
 
 from orcaview.application.structure_import import read_linked_orbitals
-from orcaview.gui.numeric_fields import DecimalField
-from orcaview.gui.orbital_composition import CubeOrbitalAnalysis, OrbitalAnalysis, OrbitalDecomposition
-from orcaview.gui.orbital_viewport import OrbitalViewport, PHASE_COLORS
+from orcaview.gui.orbital_controls import PHASE_PALETTES, build_orbital_layout, phase_swatch
+from orcaview.gui.orbital_composition import CubeOrbitalAnalysis, OrbitalAnalysis
+from orcaview.gui.orbital_viewport import PHASE_COLORS
 from orcaview.i18n import diagnostic_text, tr
 from orcaview.io.cube import CubeData
 from orcaview.io.molden_orbitals import MoldenOrbitals
 from orcaview.orca.orbital_files import ORBITAL_SET_LABELS
 from orcaview.preferences import read_preferences, write_preferences
-from orcaview.results.orbital_surface import SURFACE_QUALITIES, make_cube_surface, make_orbital_surface
-
-
-_PALETTES = {
-    "Blue / orange": (PHASE_COLORS[1], PHASE_COLORS[-1]),
-    "Red / blue": ("#cf4547", "#386dc4"),
-    "Green / purple": ("#2c926b", "#8855b5"),
-    "Teal / gold": ("#11898b", "#cf942f"),
-    "Cyan / magenta": ("#1695a8", "#bf438a"),
-    "Indigo / lime": ("#514fa1", "#91b93b"),
-    "Navy / coral": ("#304d79", "#de7869"),
-    "Violet / amber": ("#8254ac", "#dfa426"),
-    "Charcoal / silver": ("#454b56", "#aeb9c4"),
-}
-
-
-def _phase_swatch(positive, negative):
-    swatch = QPixmap(26, 14)
-    swatch.fill(Qt.GlobalColor.transparent)
-    with QPainter(swatch) as painter:
-        painter.fillRect(0, 1, 12, 12, QColor(positive))
-        painter.fillRect(14, 1, 12, 12, QColor(negative))
-    return QIcon(swatch)
-
-
-class _OrbitalCombo(QComboBox):
-    def __init__(self, label):
-        super().__init__()
-        self.setAccessibleName(label)
-        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.setMinimumContentsLength(6)
-        # Use list rows so the macOS menu checkmark does not consume their text area.
-        self.setStyleSheet("""
-            QComboBox { combobox-popup: 0; }
-            QAbstractItemView { border: 1px solid #DDD5CB; }
-            QAbstractItemView::item { padding: 3px 8px; }
-        """)
-
-    def showPopup(self):
-        view = self.view()
-        content_width = view.sizeHintForColumn(self.modelColumn()) + 2*view.frameWidth()
-        view.setMinimumWidth(max(self.width(), content_width))
-        super().showPopup()
-        # Some styles still position the first list row over the closed field.
-        popup = view.window()
-        field = QRect(self.mapToGlobal(QPoint()), self.size())
-        if popup.isVisible() and popup.geometry().intersects(field):
-            screen = self.screen().availableGeometry()
-            below, above = field.bottom()+1, field.top()-popup.height()
-            if below+popup.height() <= screen.bottom()+1:
-                top = below
-            elif above >= screen.top():
-                top = above
-            else:
-                return  # retain Qt's scrolling popup on short screens
-            left = field.right()+1-popup.width() if self.isRightToLeft() else field.left()
-            popup.move(max(screen.left(), min(left, screen.right()+1-popup.width())), top)
-
-
-def _label(text, buddy, row):
-    label = QLabel(text)
-    label.setBuddy(buddy)
-    row.addWidget(label)
-    row.addWidget(buddy)
-    return label
+from orcaview.results.orbital_surface import make_cube_surface, make_orbital_surface
 
 
 class OrbitalPanel(QWidget):
@@ -103,102 +36,7 @@ class OrbitalPanel(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(30)
         self._timer.timeout.connect(self._finish)
-        layout = QVBoxLayout(self)
-        self.title = QLabel()
-        self.title.setObjectName("heading")
-        self.title.setTextFormat(Qt.TextFormat.PlainText)
-        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        layout.addWidget(self.title)
-        panes = QSplitter(Qt.Orientation.Horizontal)
-        sidebar = QWidget()
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(0, 0, 8, 0)
-        set_row = QHBoxLayout()
-        self.representation = QComboBox()
-        self.representation.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.representation_label = _label(tr("Orbital set"), self.representation, set_row)
-        set_row.setStretch(1, 1)
-        side.addLayout(set_row)
-        spin_row = QHBoxLayout()
-        self.spin = QComboBox()
-        self.spin_label = _label(tr("Spin"), self.spin, spin_row)
-        spin_row.setStretch(1, 1)
-        side.addLayout(spin_row)
-        self.grid_info = QLabel()
-        self.grid_info.setWordWrap(True)
-        self.grid_info.setTextFormat(Qt.TextFormat.PlainText)
-        side.addWidget(self.grid_info)
-        self.analysis_button = QPushButton(tr("Wavefunction analysis…"))
-        self.analysis_button.setToolTip(tr("Calculate surface electrostatic potential, density fields, ELF, LOL, atomic populations and natural bond orbitals."))
-        self.analysis_button.hide()
-        self.analysis_button.clicked.connect(self._open_analysis)
-        side.addWidget(self.analysis_button)
-        self.table = QTableWidget(0, 4)
-        self.table.verticalHeader().hide()
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setAlternatingRowColors(True)
-        header = self.table.horizontalHeader()
-        header.setDefaultSectionSize(72)
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setStretchLastSection(True)
-        side.addWidget(self.table, 1)
-        panes.addWidget(sidebar)
-        scene = QWidget()
-        right = QVBoxLayout(scene)
-        right.setContentsMargins(4, 0, 0, 0)
-        controls = QHBoxLayout()
-        self.level = DecimalField()
-        self.level.setKeyboardTracking(False)
-        self.level_label = _label(tr("Isovalue |ψ|"), self.level, controls)
-        self.level_unit = QLabel("a<sub>0</sub><sup>−3/2</sup>")
-        controls.addWidget(self.level_unit)
-        controls.addSpacing(14)
-        self.quality = _OrbitalCombo(tr("Surface quality"))
-        for key, preset in SURFACE_QUALITIES.items():
-            self.quality.addItem(tr(preset.label), key)
-        _label(tr("Surface quality"), self.quality, controls)
-        controls.addStretch()
-        self.fast_interaction = QCheckBox(tr("Fast interaction"))
-        self.fast_interaction.setToolTip(tr("Use fewer GPU pixels while moving the view and restore full resolution when it stops."))
-        controls.addWidget(self.fast_interaction)
-        right.addLayout(controls)
-        palette_row = QHBoxLayout()
-        self.palette_choice = _OrbitalCombo(tr("Colors"))
-        self.palette_choice.setIconSize(QSize(26, 14))
-        for name, pair in _PALETTES.items():
-            self.palette_choice.addItem(_phase_swatch(*pair), tr(name), name)
-        self.palette_choice.addItem(tr("Custom"), "custom")
-        _label(tr("Colors"), self.palette_choice, palette_row)
-        self.color_buttons = {}
-        for sign, label in ((1, "Positive phase"), (-1, "Negative phase")):
-            button = QPushButton(tr(label))
-            button.clicked.connect(lambda checked=False, s=sign: self._choose_color(s))
-            self.color_buttons[sign] = button
-            palette_row.addWidget(button)
-        palette_row.addStretch()
-        right.addLayout(palette_row)
-        surface_panes = QSplitter(Qt.Orientation.Horizontal)
-        self.viewport = OrbitalViewport()
-        results_pane = QWidget()
-        surface_panes.addWidget(self.viewport)
-        surface_panes.addWidget(results_pane)
-        surface_panes.setChildrenCollapsible(False)
-        surface_panes.setStretchFactor(0, 1)
-        surface_panes.setSizes([520, 260])
-        self.decomposition = OrbitalDecomposition(results_pane)
-        side.addWidget(self.decomposition)
-        right.addWidget(surface_panes, 1)
-        panes.addWidget(scene)
-        panes.setChildrenCollapsible(False)
-        panes.setSizes([340, 780])
-        panes.setStretchFactor(1, 1)
-        layout.addWidget(panes, 1)
-        self.status = QLabel()
-        self.status.setTextFormat(Qt.TextFormat.PlainText)
-        self.status.setWordWrap(True)
-        layout.addWidget(self.status)
+        build_orbital_layout(self)
         prefs = read_preferences("orbital-surface", {"positive": PHASE_COLORS[1], "negative": PHASE_COLORS[-1],
                                                     "quality": "standard", "palette": "",
                                                     "customPositive": "", "customNegative": "",
@@ -211,7 +49,7 @@ class OrbitalPanel(QWidget):
                        for s, key in ((1, "positive"), (-1, "negative"))}
         pair = (self.colors[1], self.colors[-1])
         # Older preferences contain only the active pair.
-        active = next((name for name, colors in _PALETTES.items() if colors == pair), "custom")
+        active = next((name for name, colors in PHASE_PALETTES.items() if colors == pair), "custom")
         if prefs["palette"] == "custom":
             active = "custom"
         self.palette_choice.setCurrentIndex(self.palette_choice.findData(active))
@@ -240,7 +78,7 @@ class OrbitalPanel(QWidget):
 
     def _show_colors(self):
         custom = self._custom_colors or (self.colors[1], self.colors[-1])
-        self.palette_choice.setItemIcon(self.palette_choice.findData("custom"), _phase_swatch(*custom))
+        self.palette_choice.setItemIcon(self.palette_choice.findData("custom"), phase_swatch(*custom))
         for sign, button in self.color_buttons.items():
             swatch = QPixmap(16, 16)
             swatch.fill(QColor(self.colors[sign]))
@@ -267,7 +105,7 @@ class OrbitalPanel(QWidget):
             pair = self._custom_colors or (self.colors[1], self.colors[-1])
             self._custom_colors = pair
         else:
-            pair = _PALETTES[name]
+            pair = PHASE_PALETTES[name]
         self.colors = dict(zip((1, -1), pair))
         self._show_colors()
         self._save_preferences()

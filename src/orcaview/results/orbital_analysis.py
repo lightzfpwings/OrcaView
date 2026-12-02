@@ -8,7 +8,7 @@ from itertools import combinations_with_replacement, islice, product
 import numpy as np
 
 from orcaview.io.molden_orbitals import MolecularOrbital
-from orcaview.results.orbital_surface import _check_cancel
+from orcaview.results._numeric import _check_cancel
 
 
 METHODS = {

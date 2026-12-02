@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
-from orcaview.gui.spectrum_plot import axis_ticks, choose_spectrum_image
+from orcaview.gui.spectrum_figure import axis_ticks, choose_spectrum_image
 from orcaview.gui.spectrum_preview_export import capture_chart
 from orcaview.i18n import tr
 

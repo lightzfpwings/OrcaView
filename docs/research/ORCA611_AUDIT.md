@@ -46,8 +46,8 @@ pdftotext -layout orca.pdf manual-layout.txt
 PYTHONPATH=src python3 tools/audit_orca_models.py manual-html manual-layout.txt
 PYTHONPATH=src python3 tools/audit_orca_basis.py manual-html manual-layout.txt
 PYTHONPATH=src python3 tools/audit_orca_blocks.py manual-html manual-layout.txt
-python3 tools/audit_orca_sections.py manual-html orca.pdf manual-layout.txt > /tmp/orca-sections.py
-cmp /tmp/orca-sections.py src/orcaview/core/_manual_sections.py
+python3 tools/audit_orca_sections.py --json manual-html orca.pdf manual-layout.txt > /tmp/orca-sections.json
+cmp /tmp/orca-sections.json src/orcaview/core/data/manual_sections.json
 python3 tools/audit_orca_solvents.py manual-html manual-layout.txt > /tmp/orca-solvents.py
 cmp /tmp/orca-solvents.py src/orcaview/core/_solvents.py
 PYTHONPATH=src python3 tools/audit_orca_catalog.py

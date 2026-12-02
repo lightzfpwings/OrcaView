@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "orcaview"
-version = "0.1.0a92"
+version = "0.1.0a93"
 description = "A modular desktop pre/post-processing workbench for ORCA"
 requires-python = ">=3.9"
 readme = "README.md"
@@ -30,6 +30,7 @@ orcaview = "orcaview.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"orcaview.core" = ["data/manual_sections.json"]
 "orcaview.gui" = ["assets/orcaview.png", "assets/*.svg"]
 
 "orcaview.results" = ["data/*.json", "data/*.zip", "data/*.txt"]

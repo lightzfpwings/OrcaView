@@ -8,7 +8,7 @@ from typing import Optional
 from ..core._validation import finite_number, integer, require_tuple
 from ..core.models import Atom
 from ..core.provenance import ArtifactRef
-from ._native_output import _COORDINATE_HEADING, _DASHES, _NUMBER, _finite, cartesian_atoms
+from ._output_geometry import _COORDINATE_HEADING, _DASHES, _NUMBER, _finite, cartesian_atoms
 from .log_properties import _FINAL
 
 

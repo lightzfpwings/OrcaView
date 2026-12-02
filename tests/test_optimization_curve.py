@@ -183,8 +183,11 @@ class OptimizationCurveUiTests(unittest.TestCase):
         self.addCleanup(dialog.close)
         dialog.show()
         app.processEvents()
+        self.assertEqual(dialog.table.currentRow(), dialog.table.rowCount() - 1)
+        endpoint = parsed.optimization_frames[-1].atoms
+        self.assertEqual(dialog.preview.viewport.molecule.atoms, endpoint)
         QTest.mouseClick(dialog.plot, Qt.MouseButton.LeftButton, pos=dialog.plot.locations[1].toPoint())
-        self.assertIsNone(dialog.preview.viewport.molecule)
+        self.assertEqual(dialog.preview.viewport.molecule.atoms, endpoint)
         QTest.mouseDClick(dialog.plot, Qt.MouseButton.LeftButton, pos=dialog.plot.locations[1].toPoint())
         self.assertEqual(dialog.preview.viewport.molecule.atoms, parsed.optimization_frames[1].atoms)
         for row, column in ((2, 1), (4, 2)):
