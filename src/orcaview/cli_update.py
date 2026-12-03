@@ -14,8 +14,8 @@ from orcaview.application.update_download import (
 from orcaview.application.updates import UpdateError, check_for_update
 
 
-def register(sub):
-    update = sub.add_parser("update", help="Check for or install an official OrcaView update")
+def register(parser_for):
+    update = parser_for("update")
     commands = update.add_subparsers(dest="update_action", required=True)
     check = commands.add_parser("check", help="Report the eligible release and verified asset as JSON")
     download = commands.add_parser("download", help="Download and verify the current platform's package")

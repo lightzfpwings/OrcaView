@@ -2,19 +2,21 @@
 
 OrcaView is a desktop and command-line workbench for ORCA. It connects molecular design, input preparation and analysis of calculation outputs. An energy can be traced to its optimization step and log line, and an atomic property can be displayed on the geometry to which it belongs.
 
-**OrcaView 0.1.0a97** is an alpha release targeting ORCA 6.1.1. Its command line supports molecular design, local calculations, result analysis, and offscreen exports on macOS, Windows, and Linux. [Release notes and downloads](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a97) · [Command-line guide](docs/CLI.md)
+**OrcaView 0.1.0a98** is an alpha release targeting ORCA 6.1.1. Its command line supports molecular design, local calculations, result analysis, and offscreen exports on macOS, Windows, and Linux. [Release notes and downloads](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a98)
+
+[Desktop manual](docs/MANUAL.en.md) · [CLI manual](docs/CLI.en.md) · [中文桌面手册](docs/MANUAL.zh-CN.md) · [中文 CLI 手册](docs/CLI.md) · [CLI coverage](docs/CLI_COVERAGE.md)
 
 ## Install
 
 | Platform | Package | Launch |
 | --- | --- | --- |
-| Windows x64 | [Portable ZIP](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a97/OrcaView-0.1.0a97-Windows-x64-portable.zip) | Extract into a dedicated folder and open `OrcaView.exe`. |
-| macOS on Apple Silicon | [Disk image](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a97/OrcaView-0.1.0a97.macOS-arm64.dmg) | Drag `OrcaView.app` into Applications. Copy `Examples/` to a writable folder. |
-| Linux x86-64 | [Portable tar.gz](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a97/OrcaView-0.1.0a97-Linux-x86_64.tar.gz) | Extract and run `./OrcaView` from the extracted folder on a graphical desktop. |
+| Windows x64 | [Portable ZIP](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a98/OrcaView-0.1.0a98-Windows-x64-portable.zip) | Extract into a dedicated folder and open `OrcaView.exe`. |
+| macOS on Apple Silicon | [Disk image](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a98/OrcaView-0.1.0a98.macOS-arm64.dmg) | Drag `OrcaView.app` into Applications. Copy `Examples/` to a writable folder. |
+| Linux x86-64 | [Portable tar.gz](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a98/OrcaView-0.1.0a98-Linux-x86_64.tar.gz) | Extract and run `./OrcaView` from the extracted folder on a graphical desktop. |
 
-All three packages include the command-line interface, Python, Qt, Open Babel, FFmpeg, the WebGPU renderer and 31 example files. Drawing structures, generating inputs and reading existing results work offline. Running a new calculation requires a separate ORCA installation. The macOS app uses an ad hoc signature. [SHA-256 checksums](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a97/SHA256UMS.txt) · [macOS opening instructions](https://support.apple.com/en-us/102445)
+All three packages include the command-line interface, Python, Qt, Open Babel, FFmpeg, the WebGPU renderer and 31 example files. Drawing structures, generating inputs and reading existing results work offline. Running a new calculation requires a separate ORCA installation. The macOS app uses an ad hoc signature. [SHA-256 checksums](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a98/SHA256UMS.txt) · [macOS opening instructions](https://support.apple.com/en-us/102445)
 
-English is built in. The language pack adds German, Japanese, Simplified Chinese and Traditional Chinese. The color pack provides Contrast, Pastel and Grayscale element palettes. [Language pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a97/OrcaView-Extensions-01-Language-0.1.0a97.zip) · [Color pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a97/OrcaView-Extensions-02-Color-0.1.0a97.zip) · [Installation and authoring](docs/extensions/README.md)
+English is built in. The language pack adds German, Japanese, Simplified Chinese and Traditional Chinese. The color pack provides Contrast, Pastel and Grayscale element palettes. [Language pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a98/OrcaView-Extensions-01-Language-0.1.0a98.zip) · [Color pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a98/OrcaView-Extensions-02-Color-0.1.0a98.zip) · [Installation and authoring](docs/extensions/README.md)
 
 ## Molecular structures and geometry
 
@@ -35,7 +37,7 @@ English is built in. The language pack adds German, Japanese, Simplified Chinese
 - **Methods and jobs.** The catalog contains 568 named presets in 45 method families and 417 selectable orbital basis sets. It covers Hartree–Fock and DFT, semiempirical and tight-binding methods, perturbation theory, coupled cluster, multireference methods and excited states. Available job types depend on the method and include single points, geometry and transition-state optimization, frequencies, combined optimization and frequencies, and intrinsic reaction coordinates. [Method catalog and job coverage](docs/ORCA_METHODS.md)
 - **Calculation settings.** Set charge, multiplicity, reference wavefunction, orbital and auxiliary basis sets, integral approximations, dispersion, solvation, SCF convergence, process count and memory per process. Method-specific controls expose active spaces, excited-state roots and local-correlation thresholds where applicable. Advanced input blocks expose additional settings for the selected method and job.
 - **Input editing.** Select geometry optimization thresholds such as `TightOpt` and DLPNO presets such as `TightPNO`, or enter them in the preview to normalize their spelling. The editable ORCA preview keeps supported single-job keywords, coordinates and panel settings in sync. The editor reports entries it cannot map to the panel. A separate native input editor can open, edit and save custom decks. The manual index locates ORCA 6.1.1 sections by topic or keyword.
-- **Local execution.** On macOS, Windows and Linux, the command-line runner stages a fixed copy of the input and its companion files in a separate directory for each attempt. It runs a user-supplied ORCA executable, records output and execution status, and supports time limits and cancellation. Resource inspection reports processor and memory limits and recommended settings for the host. [Execution and resource options](docs/CLI.md)
+- **Local execution.** On macOS, Windows and Linux, the command-line runner stages a fixed copy of the input and its companion files in a separate directory for each attempt. It runs a user-supplied ORCA executable, records output and execution status, and supports time limits and cancellation. Resource inspection reports processor and memory limits and recommended settings for the host. [Execution and resource options](docs/CLI.en.md#prepare-and-run-a-calculation)
 
 ## Calculation results and atomic properties
 
@@ -55,7 +57,7 @@ English is built in. The language pack adds German, Japanese, Simplified Chinese
 
 - **Project history.** A project preserves calculation settings, geometry revisions, atom identities, bonds, the independent 2D sketch, imported result datasets and source records. Saved revisions and result geometries can be brought back into the editor for further work. Projects with hydrogen-bond annotations require a63 or later. Projects that store normal-mode vectors require a64 or later.
 - **Structure and spectrum figures.** Choose ball-and-stick, space-filling, stick or wireframe models, adjust atom and bond sizes, and control labels, element colors and viewing orientation. Export a 2D sketch, 3D view or spectrum as PNG, JPEG, BMP or vector PDF. Structure export also offers image size, framing and transparent-background settings.
-- **Command line.** Create or convert projects, export XYZ, apply sequences of geometry edits, generate ORCA inputs, run local jobs and read results in batch. JSON preserves dataset metadata and source records. CSV and TSV expose coordinates, atomic values and property series for downstream analysis. Offscreen rendering produces structure figures and spectrum PNGs on machines with the Qt rendering dependencies. [Batch commands](docs/CLI.md) · [Design operations](docs/CLI_DESIGN.md) · [Result formats](docs/CLI_RESULTS.md)
+- **Command line.** Create or convert projects, export XYZ, apply sequences of geometry edits, generate ORCA inputs, run local jobs and read results in batch. JSON preserves dataset metadata and source records. CSV and TSV expose coordinates, atomic values and property series for downstream analysis. Offscreen rendering produces structure figures and spectrum PNGs on machines with the Qt rendering dependencies. [Batch commands](docs/CLI.en.md) · [Design operations](docs/CLI_DESIGN.md) · [Result formats](docs/CLI_RESULTS.md)
 
 ## Source and validation
 
@@ -67,7 +69,7 @@ python -m orcaview gui
 python tools/run_tests.py -q
 ```
 
-The complete regression suite lives in `tests/` and reads the published ORCA fixtures directly. The validation record includes reference ORCA 6.1.1 outputs and package checks for individual releases. Desktop builds use CPython 3.13. Windows packaging requires Go 1.23 or later. On Apple Silicon, install PyInstaller 6.22.3 and run `python packaging/macos/build.py`. [Documentation index](docs/README.md) · [Validation record](docs/PUBLIC_VALIDATION.md) · [Linux and Windows build instructions](packaging/desktop/README.md) · [Batch CLI guide](docs/CLI.md)
+The complete regression suite lives in `tests/` and reads the published ORCA fixtures directly. The validation record includes reference ORCA 6.1.1 outputs and package checks for individual releases. Desktop builds use CPython 3.13. Windows packaging requires Go 1.23 or later. On Apple Silicon, install PyInstaller 6.22.3 and run `python packaging/macos/build.py`. [Documentation index](docs/README.md) · [Validation record](docs/PUBLIC_VALIDATION.md) · [Linux and Windows build instructions](packaging/desktop/README.md) · [Batch CLI guide](docs/CLI.en.md)
 
 Use **Help → Check for Updates…** for subsequent releases. On macOS, versions through 0.1.0a55 require a one-time manual replacement from the DMG. On Windows, versions through 0.1.0a42 require a one-time manual installation of the single-file package.
 
@@ -75,4 +77,4 @@ The updater replaces the whole dedicated installation folder on Windows and Linu
 
 For a paper using OrcaView, cite the software version used to prepare the inputs or figures and report the ORCA version and electronic-structure settings for the calculation. [Software citation](CITATION.cff)
 
-OrcaView is distributed under the MIT license. Bundled third-party libraries have their own licenses. [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [FFmpeg and x264 sources and build records](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a97/OrcaView-ThirdParty-FFmpeg-0.1.0a97.zip)
+OrcaView is distributed under the MIT license. Bundled third-party libraries have their own licenses. [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [FFmpeg and x264 sources and build records](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0a98/OrcaView-ThirdParty-FFmpeg-0.1.0a98.zip)

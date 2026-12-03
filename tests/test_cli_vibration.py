@@ -32,19 +32,39 @@ class VibrationCommandTests(unittest.TestCase):
                 self.assertTrue(error)
 
     @unittest.skipUnless(find_spec("PySide6"), "requires Qt offscreen support")
-    def test_multiple_calculations_require_explicit_group_and_printed_mode(self):
+    def test_multiple_calculations_validate_explicit_group_and_printed_mode(self):
         with TemporaryDirectory() as temp:
             target = Path(temp) / "mode.mp4"
             target.write_bytes(b"retain original")
             source = Path(temp) / "two-water-jobs.out"
             source.write_bytes(WATER.read_bytes() * 2)
-            for flags, message in (((), "--group"), (("--group", 3), "1 to 2"),
+            for flags, message in ((("--group", 3), "1 to 2"),
                                    (("--group", 2, "--mode", 0), "mode 0")):
                 with self.subTest(flags=flags):
                     code, output, error = command(source, target, "--mode", 8, *flags)
                     self.assertEqual((code, output), (2, ""))
                     self.assertIn(message, error)
                     self.assertEqual(target.read_bytes(), b"retain original")
+
+    @unittest.skipUnless(find_spec("PySide6"), "requires Qt offscreen support")
+    def test_default_group_matches_last_calculation_and_earlier_groups_remain_available(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "two-water-jobs.out"
+            original = WATER.read_bytes()
+            changed_mode = original.replace(b"      3      -0.432453   0.581477  -0.552349",
+                                            b"      3      -0.432453   0.581477   0.252349")
+            self.assertNotEqual(original, changed_mode)
+            source.write_bytes(original + changed_mode)
+
+            def animation(name, *group):
+                output = root / f"{name}.gif"
+                self.assertEqual(command(source, output, "--mode", 8, "--speed", 3, *group), (0, "", ""))
+                return output.read_bytes()
+
+            latest = animation("default")
+            self.assertEqual(latest, animation("last", "--group", 2))
+            self.assertNotEqual(latest, animation("first", "--group", 1))
 
     @unittest.skipUnless(find_spec("PySide6") and find_spec("imageio_ffmpeg"), "requires Qt and movie encoder")
     def test_raw_gif_and_reopened_project_mp4_are_animated(self):

@@ -9,8 +9,8 @@ from orcaview.i18n import discover_languages
 from orcaview.preferences import language_preferences, write_preferences
 
 
-def register(sub):
-    settings = sub.add_parser("settings", help="Read or set persistent desktop and CLI preferences")
+def register(parser_for):
+    settings = parser_for("settings")
     groups = settings.add_subparsers(dest="group", required=True)
     appearance = groups.add_parser("appearance", help="Show, change or reset the molecular display preferences")
     appearance.add_argument("--model", choices=MODEL_LABELS)

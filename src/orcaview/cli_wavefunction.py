@@ -4,7 +4,9 @@ from dataclasses import asdict
 import csv
 from io import StringIO
 import json
+import os
 from pathlib import Path
+import stat
 
 from orcaview.application.structure_import import linked_orbital_paths, orbital_source, read_linked_orbitals
 from orcaview.cli_io import check_output, load_session, write_text
@@ -12,8 +14,8 @@ from orcaview.io.molden_orbitals import MoldenOrbitals
 from orcaview.results.field_catalog import DEFAULT_DENSITY_LEVEL, DEFAULT_ESP_LIMIT, FIELD_SPECS
 
 
-def register(sub):
-    parser = sub.add_parser("wavefunction", help="Compute localization fields, atomic populations and natural bond orbitals")
+def register(parser_for):
+    parser = parser_for("wavefunction")
     commands = parser.add_subparsers(dest="analysis", required=True)
     field = commands.add_parser("field", help="Calculate a real-space scalar field and write a Gaussian Cube")
     field.add_argument("field", choices=tuple(FIELD_SPECS))
@@ -28,12 +30,50 @@ def register(sub):
     pop.add_argument("--format", choices=("json", "csv"), default="json")
     nbo = commands.add_parser("nbo", help="Run OrcaView's one- and two-center natural bond orbital analysis")
     nbo.add_argument("--threshold", type=float, default=.95, help="Fraction of full occupancy (default 0.95)")
+    convert = commands.add_parser("convert", help="Convert an ORCA orbital binary into a validated Molden file")
+    convert.add_argument("input", type=Path, help="GBW or another supported ORCA orbital binary")
+    convert.add_argument("-o", "--output", type=Path, help="Molden filename (default: input's Molden sidecar)")
+    convert.add_argument("--converter", type=Path, help="Explicit path to orca_2mkl (default: built-in converter)")
+    convert.add_argument("--replace", action="store_true", help="Allow replacing an existing regular Molden file")
+    convert.set_defaults(handler=convert_to_molden)
     from orcaview.cli_orbitals import register as register_orbitals
     register_orbitals(commands)
     for cmd in (field, surface, pop, nbo):
         cmd.add_argument("input", type=Path, help="Molden, a supported ORCA orbital binary, or a linked OrcaView project")
         cmd.add_argument("-o", "--output", type=Path, required=cmd in (field, surface))
         cmd.set_defaults(handler=run)
+
+
+def convert_to_molden(args):
+    from orcaview.application.structure_import import prepare_gbw_open, structure_format
+    from orcaview.orca.gbw import file_state
+    from orcaview.orca.orbital_files import ORCA_ORBITAL_SUFFIXES, molden_destination
+
+    source = args.input.expanduser().absolute()
+    if source.suffix.lower() not in ORCA_ORBITAL_SUFFIXES or not source.is_file():
+        raise ValueError("Choose a regular file with a supported ORCA orbital binary suffix.")
+    target = args.output.expanduser().absolute() if args.output is not None else molden_destination(source)
+    check_output(source, target)
+    try:
+        is_molden = structure_format(target) == "molden"
+    except ValueError:
+        is_molden = False
+    if not is_molden:
+        raise ValueError("Choose a .molden.input, .molden or .mold output filename.")
+    expected = file_state(target)
+    if expected is not None:
+        if not stat.S_ISREG(expected[-1]):
+            raise ValueError("Choose a regular Molden file to replace.")
+        if not args.replace:
+            raise ValueError("The Molden output already exists. Choose a new name or pass --replace.")
+    converter = args.converter.expanduser().absolute() if args.converter else None
+    if converter is not None and (converter.name.lower() not in ("orca_2mkl", "orca_2mkl.exe")
+                                  or not converter.is_file() or not os.access(converter, os.X_OK)):
+        raise ValueError("Select an executable orca_2mkl file.")
+    if converter is not None:
+        check_output(converter, target)
+    prepare_gbw_open(source, converter, expected, destination=target).publish()
+    return 0
 
 
 def run(args):

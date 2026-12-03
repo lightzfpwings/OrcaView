@@ -34,12 +34,12 @@ _OTHER_ACTIONS = ("select", "measure", "set-bond-length", "set-distance", "undo"
                   "use-geometry", "diagnostics", "symmetry", "generate-biopolymer", "insert-fragment")
 
 
-def register(sub):
+def register(parser_for):
     from orcaview.cli_fragments import register_fragments
-    register_fragments(sub)
+    register_fragments(parser_for)
     names = ", ".join(sorted((*_EDIT_TYPES, *_MODELING, *_OTHER_ACTIONS)))
-    parser = sub.add_parser("design", help="Inspect or edit a structure with a sequence of JSON operations",
-                            epilog="Operations: " + names + ". See docs/CLI_DESIGN.md for their arguments.")
+    parser = parser_for("design")
+    parser.epilog = "Operations: " + names + ". See docs/CLI_DESIGN.md for their arguments."
     parser.add_argument("input", type=Path, nargs="?", help="Structure, result or project (default: an empty design)")
     parser.add_argument("--finite", action="store_true", help="Import a periodic input as a finite structure")
     selection = parser.add_mutually_exclusive_group()

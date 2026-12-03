@@ -2,19 +2,19 @@
 
 import math
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QApplication
 
-from orcaview.core.geometry import connected_component, display_bonds
+from orcaview.core.geometry import display_bonds
 from orcaview.core.models import COORDINATE_STYLES
 from orcaview.core.polymer_backbone import topology_roles, validate_backbone_links, validate_polymer_roles
 from orcaview.gui.backbone_ink import prepare_ink
 from orcaview.gui.backbone_trace import chain_paths, project_trace
 from orcaview.gui.bond_drawing import aromatic_ring_paths, bond_half_width
-from orcaview.gui.design_picking import MoleculeEditView, distance_to_segment, polymer_wheel_zoom
-from orcaview.i18n import tr
+from orcaview.gui.design_picking import distance_to_segment, polymer_wheel_zoom
+from orcaview.gui.sketch_gestures import SketchGestures
 from orcaview.gui.sketch_paint import SKETCH_PAPER, draw_sketch
+from orcaview.i18n import tr
 
 
 _LABEL_COLORS = {"O": "#B84138", "N": "#3265A7", "S": "#856224", "Cl": "#237B54",
@@ -22,8 +22,8 @@ _LABEL_COLORS = {"O": "#B84138", "N": "#3265A7", "S": "#856224", "Cl": "#237B54"
 _CHAIN_COLORS = ("#17767D", "#A04A69", "#456AB0", "#A26628")
 
 
-def _components(indices, neighbors):
-    remaining = set(indices)
+def _components(neighbors):
+    remaining = set(neighbors)
     for start in sorted(remaining):
         if start not in remaining:
             continue
@@ -37,24 +37,19 @@ def _components(indices, neighbors):
         yield component
 
 
-def _chain_colors(roles, bonds, links):
-    if "B" not in roles:
-        return {}
-    if links is None:
-        links = ((b.a, b.b) for b in bonds if b.is_covalent and b.style not in COORDINATE_STYLES)
-    neighbors = [[] for _ in roles]
-    for a, b in links:
+def _chain_colors(roles, edges):
+    neighbors = {i: [] for i, role in enumerate(roles) if role == "B"}
+    for a, b in edges:
         neighbors[a].append(b)
         neighbors[b].append(a)
-    sites = (i for i, role in enumerate(roles) if role == "B")
     colors = {}
-    for strand, component in enumerate(_components(sites, neighbors)):
+    for strand, component in enumerate(_components(neighbors)):
         color = QColor(_CHAIN_COLORS[strand % len(_CHAIN_COLORS)])
         colors.update((i, color) for i in component)
     return colors
 
 
-class DesignCanvas(MoleculeEditView):
+class DesignCanvas(SketchGestures):
     atom_clicked = Signal(int)
     atom_shift_clicked = Signal(int)
     box_selected = Signal(list, bool)
@@ -96,14 +91,6 @@ class DesignCanvas(MoleculeEditView):
         view.set_structure(molecule, self.polymer_roles, self._strands, self._chain_colors,
                            self._ordinary_bonds, orientation, fit=fit)
 
-    def cancel_gesture(self):
-        self._start = self._pressed = self._drag = self._bond_tip = None
-        self._fragment = self._button = self._rotation_center = None
-        self._box = None
-        self._can_box = self._append_box = False
-        self._track_hover(None)
-        self.update()
-
     def set_molecule(self, molecule, *, fit=False, independent_sketch=False, polymer_roles="", backbone_links=None):
         self.molecule = molecule
         self._projection_key = None
@@ -113,7 +100,6 @@ class DesignCanvas(MoleculeEditView):
         links = None if backbone_links is None else tuple(sorted({tuple(sorted(pair)) for pair in backbone_links}))
         validate_polymer_roles(roles, count)
         validate_backbone_links(links, roles)
-        self._chain_colors = _chain_colors(roles, self._full_bonds, links)
         self.polymer_roles = roles
         self.backbone_links = links
         polymer = "B" in roles or "S" in roles
@@ -133,7 +119,9 @@ class DesignCanvas(MoleculeEditView):
             # A source's schematic link can be drawn even when it is not an editable bond.
             traced = set(links)
             self._trace_bonds = {edge: pair for edge, pair in self._trace_bonds.items() if edge in traced}
-        self._strands = chain_paths(self._trace_bonds if links is None else links)
+        edges = self._trace_bonds if links is None else links
+        self._chain_colors = _chain_colors(roles, edges) if "B" in roles else {}
+        self._strands = chain_paths(edges)
         self._trace_nodes = {i for strand in self._strands for i in strand}
         self._independent_sketch = independent_sketch
         self._phosphates = {i for i in self._chain_colors if molecule.atoms[i].element == "P"}
@@ -147,14 +135,15 @@ class DesignCanvas(MoleculeEditView):
         self.cancel_gesture()
         if fit:
             self.fit()
-        self.update()
 
     def fit(self):
         self.zoom = 1.
         if self.molecule is not None and self._visible_indices:
-            coords = tuple(zip(*((self.molecule.atoms[i].x, self.molecule.atoms[i].y) for i in self._visible_indices)))
-            self._center = tuple((min(values) + max(values)) / 2 for values in coords)
-            self._extent = tuple(max(1., max(values) - min(values)) for values in coords)
+            atoms = self.molecule.atoms
+            axes = zip(*((atoms[i].x, atoms[i].y) for i in self._visible_indices))
+            bounds = tuple((min(axis), max(axis)) for axis in axes)
+            self._center = tuple((low + high) / 2 for low, high in bounds)
+            self._extent = tuple(max(1., high - low) for low, high in bounds)
         else:
             self._center = (0., 0.)
             self._extent = (1., 1.)
@@ -185,10 +174,11 @@ class DesignCanvas(MoleculeEditView):
 
     def _atom_positions(self):
         scale = self._scale()
-        key = (self.width(), self.height(), self._center, scale)
+        width, height = self.width(), self.height()
+        key = (width, height, self._center, scale)
         if key != self._projection_key:
             cx, cy = self._center
-            w, h = self.width() / 2, self.height() / 2
+            w, h = width / 2, height / 2
             self._raw_positions = tuple(QPointF(w + (atom.x - cx) * scale, h - (atom.y - cy) * scale)
                                         for atom in self.molecule.atoms)
             self._positions, self._ink = self._trace_projection(self._raw_positions)
@@ -201,10 +191,12 @@ class DesignCanvas(MoleculeEditView):
             # Switch only when many atoms compete for the same label-sized cells.
             # Backbone lines have no permanent labels. Only ordinary atoms
             # contribute to the decision to compact the remaining labels.
-            ordinary = [self._positions[i] for i in self._visible_indices if i not in self._chain_colors]
-            self._compact = (len(ordinary) >= 64 and scale < 32 and
-                             len({(int(p.x() // 24), int(p.y() // 24)) for p in ordinary})
-                             < .75 * len(ordinary))
+            self._compact = False
+            if len(self._visible_indices) >= 64 and scale < 32:
+                ordinary = [self._positions[i] for i in self._visible_indices if i not in self._chain_colors]
+                self._compact = (len(ordinary) >= 64 and
+                                 len({(int(p.x() // 24), int(p.y() // 24)) for p in ordinary})
+                                 < .75 * len(ordinary))
             self._projection_key = key
         return self._positions
 
@@ -221,16 +213,16 @@ class DesignCanvas(MoleculeEditView):
     def _xyz(self, point, anchor):
         atoms = self.molecule.atoms
         z = atoms[anchor].z if anchor is not None else sum(a.z for a in atoms) / max(1, len(atoms))
-        return (self._center[0] + (point.x() - self.width() / 2) / self._scale(),
-                self._center[1] - (point.y() - self.height() / 2) / self._scale(), z)
+        scale = self._scale()
+        return (self._center[0] + (point.x() - self.width() / 2) / scale,
+                self._center[1] - (point.y() - self.height() / 2) / scale, z)
 
     def _offset_xyz(self, anchor, delta):
         atom = self.molecule.atoms[anchor]
         scale = self._scale()
         return atom.x + delta.x() / scale, atom.y - delta.y() / scale, atom.z
 
-    def _hit_atom(self, point):
-        positions = self._atom_positions()
+    def _hit_atom(self, point, positions):
         closest, best = None, math.inf
         for i in reversed(self._paint_order):
             hit_radius = 4 if self._compact or i in self._chain_colors else 15
@@ -250,7 +242,8 @@ class DesignCanvas(MoleculeEditView):
     def _target_at(self, point, *, fragment=False):
         if self.molecule is None:
             return ()
-        atom = self._hit_atom(point)
+        positions = self._atom_positions()
+        atom = self._hit_atom(point, positions)
         if self._start is not None and self._pressed is not None and self.tool == "bond":
             return (atom,) if atom is not None and atom != self._pressed else ()
         if atom is not None:
@@ -258,7 +251,6 @@ class DesignCanvas(MoleculeEditView):
         if not fragment and self.tool not in ("select", "bond"):
             return ()
         best = None
-        positions = self._atom_positions()
         stroke, spacing = (1., 2.) if self._compact else (1.8, 4.2)
         # Front-to-back picking matches the visible ink at an overlap.
         for line in reversed(self._ink):
@@ -276,132 +268,6 @@ class DesignCanvas(MoleculeEditView):
             if distance <= hit_radius and (best is None or distance < best[0]):
                 best = (distance, bond.a, bond.b)
         return best[1:] if best else ()
-
-    def mousePressEvent(self, event):
-        if self._start is not None:
-            return
-        alt = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
-        if self.molecule is not None and (event.button() == Qt.MouseButton.LeftButton
-                                          or alt and event.button() == Qt.MouseButton.RightButton):
-            self.setFocus()
-            self._track_hover(None)
-            self._button = event.button()
-            self._press_tool = self.tool
-            self._start = event.position()
-            self._press_target = self._target_at(self._start, fragment=alt)
-            if alt:
-                self._press_target = self.selected[-1:] or self._press_target
-                self._fragment = (connected_component(self._full_bonds, self._press_target[0])
-                                  if self._press_target else frozenset())
-                if self._button == Qt.MouseButton.LeftButton and self._fragment:
-                    self._rotation_center = (sum((self._raw_positions[i] for i in self._fragment), QPointF())
-                                             / len(self._fragment))
-            self._pressed = self._press_target[0] if len(self._press_target) == 1 else None
-            self._can_box = not alt and self.tool == "select" and not self._press_target
-            self._append_box = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        else:
-            super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if self._start is None:
-            if not event.buttons():
-                self._track_hover(event.position())
-            return
-        if not event.buttons() & self._button or self.tool != self._press_tool:
-            self.cancel_gesture()
-            return
-        delta = event.position() - self._start
-        if (delta.manhattanLength() < QApplication.startDragDistance()
-                and self._drag is None and self._bond_tip is None and self._box is None):
-            return
-        if self._fragment is not None:
-            if self._fragment:
-                self._drag = delta
-        elif self._can_box:
-            self._box = QRectF(self._start, event.position()).normalized()
-        elif self._pressed is not None and self.tool == "select":
-            self._drag = delta
-        elif self._pressed is not None and self.tool == "bond":
-            self._track_hover(event.position())
-            if self.bond_order:
-                self._bond_tip = event.position()
-        self.update()
-
-    def _rotation_degrees(self, delta):
-        start = self._start - self._rotation_center
-        if math.hypot(start.x(), start.y()) < 8:
-            # At the pivot there is no initial radial direction.
-            return .7 * (delta.x() - delta.y())
-        end = start + delta
-        cross = start.y() * end.x() - start.x() * end.y()
-        return math.degrees(math.atan2(cross, QPointF.dotProduct(start, end)))
-
-    def mouseReleaseEvent(self, event):
-        if self._start is None or event.button() != self._button:
-            return
-        start, index, fragment = self._start, self._pressed, self._fragment
-        delta = event.position() - start
-        moved = delta.manhattanLength() >= QApplication.startDragDistance()
-        degrees = self._rotation_degrees(delta) if self._rotation_center is not None else None
-        box_select = self._can_box and (moved or self._box is not None)
-        append = self._append_box or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        self.cancel_gesture()
-        if self.tool != self._press_tool:
-            return
-        if fragment is not None:
-            if moved and fragment:
-                if degrees is None:
-                    scale = self._scale()
-                    self.fragment_moved.emit(self._press_target[0], delta.x() / scale, -delta.y() / scale)
-                elif len(fragment) > 1 and abs(degrees) > 1e-10:
-                    self.fragment_rotated.emit(self._press_target[0], degrees)
-        elif box_select:
-            rect = QRectF(start, event.position()).normalized()
-            positions = self._atom_positions()
-            indices = [i for i in self._visible_indices if rect.contains(positions[i])]
-            self.box_selected.emit(indices, append)
-        elif moved:
-            if self.tool == "select" and index is not None:
-                self.atom_moved.emit(index, *self._offset_xyz(index, delta))
-            elif self.tool == "bond" and index is not None:
-                other = self._hit_atom(event.position())
-                if other is not None and other != index:
-                    self.bond_clicked.emit(index, other)
-                elif other is None and self.bond_order:
-                    pos = self._offset_xyz(index, event.position() - self.atom_position(index))
-                    self.bond_to_space.emit(index, *pos)
-        elif index is not None and self.tool == "select" and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            self.atom_shift_clicked.emit(index)
-        elif index is not None:
-            fixed = self.mapToGlobal(self.atom_position(index)) if self.tool == "hydrogen" else None
-            self.atom_clicked.emit(index)
-            if fixed is not None:
-                # Showing or clearing a diagnostic resizes the sketch. Keep
-                # the target at its old screen point for successive H clicks.
-                delta = self.atom_position(index) - self.mapFromGlobal(fixed)
-                scale = self._scale()
-                self._center = (self._center[0] + delta.x() / scale, self._center[1] - delta.y() / scale)
-                self.update()
-        elif len(self._press_target) == 2:
-            self.bond_clicked.emit(*self._press_target)
-        else:
-            anchor = self.selected[-1] if self.selected else None
-            self.space_clicked.emit(*self._xyz(event.position(), anchor))
-        self._track_hover(self.mapFromGlobal(event.globalPosition()))
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape and self._start is not None:
-            self.cancel_gesture()
-        elif event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
-            self.delete_requested.emit()
-        else:
-            super().keyPressEvent(event)
-
-    def event(self, event):
-        if event.type() in (QEvent.Type.UngrabMouse, QEvent.Type.FocusOut, QEvent.Type.Hide,
-                            QEvent.Type.WindowDeactivate) and getattr(self, "_start", None) is not None:
-            self.cancel_gesture()
-        return super().event(event)
 
     def has_exportable_structure(self):
         return self.molecule is not None and bool(self._visible_indices)

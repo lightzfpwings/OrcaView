@@ -44,7 +44,7 @@ The initial 3D view chooses among +X, +Y, +Z and the first two octant bisectors,
 
 Choose **Export animation…** and select **Animated GIF** or **MP4 video**. Both use the current camera, molecular appearance, amplitude and speed. The GIF loops one cycle indefinitely. The MP4 plays three cycles in H.264. The molecular drawing is rendered on white at 25 frames per second, with the current view's proportions and 1280 pixels on its longer side.
 
-The desktop packages include `Examples/water-opt-freq.out` for both views. To export an animation from a terminal, supply the printed ORCA mode number. For a file containing several frequency calculations, use `--group` with the one-based group number in the results inventory.
+The desktop packages include `Examples/water-opt-freq.out` for both views. To export an animation from a terminal, supply the printed ORCA mode number. With several frequency calculations, the command defaults to the last group with matching geometry and usable vectors. Use `--group` with the one-based number in the results inventory to select a different group.
 
 ```sh
 orcaview results Examples/water-opt-freq.out --optimization --format csv -o energies.csv
@@ -118,6 +118,8 @@ orcaview spectrum compound.out --log-job "Job 2" --table 1 -o spectrum.png
 ```
 
 ## Orbital inventory, composition and rendering
+
+`wavefunction convert INPUT [-o OUTPUT]` explicitly converts a supported ORCA orbital binary to a validated Molden file. Omit the output to use the normal sidecar filename. Pass `--converter` for an installed `orca_2mkl` and `--replace` to permit replacement of an existing regular Molden file.
 
 `wavefunction orbitals` lists ORCA's zero-based orbital numbers within each spin, occupations, energies when available, and canonical HOMO/LUMO labels. For a Cube it lists field identifiers and value ranges. Linked files reopened through a project use the recorded content digest.
 

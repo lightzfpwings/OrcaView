@@ -67,8 +67,12 @@ def add_gui_options(gui):
     _view_options(gui)
 
 
-def register(sub):
-    parser = sub.add_parser("render", help="Export a structure image in the background (PNG, JPG, BMP, PDF)")
+def register(parser_for):
+    gui = parser_for("gui")
+    add_gui_options(gui)
+    gui.set_defaults(handler=launch_gui)
+
+    parser = parser_for("render")
     parser.add_argument("input", type=Path, help="Structure, ORCA output or project")
     parser.add_argument("output", type=Path, help="Image filename; the extension selects the format")
     parser.add_argument("--view", choices=("3d", "2d", "ribbon", "cartoon"), default="3d",
@@ -96,11 +100,11 @@ def register(sub):
     _view_options(parser)
     parser.set_defaults(handler=render)
 
-    motion = sub.add_parser("vibration", help="Export a printed ORCA vibrational mode to animated GIF or MP4")
+    motion = parser_for("vibration")
     motion.add_argument("input", type=Path, help="ORCA output or OrcaView project with normal-mode vectors")
     motion.add_argument("output", type=Path, help="Animation filename ending in .gif or .mp4")
     motion.add_argument("--mode", type=int, required=True, help="Mode number printed by ORCA")
-    motion.add_argument("--group", type=int, help="One-based normal-mode group from the results inventory")
+    motion.add_argument("--group", type=int, help="One-based group from results (default: last complete calculation)")
     motion.add_argument("--amplitude", type=float, default=DEFAULT_AMPLITUDE,
                         help="Peak atomic displacement in angstroms (default: %(default)g)")
     motion.add_argument("--speed", type=float, default=DEFAULT_SPEED,

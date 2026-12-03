@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -59,6 +60,39 @@ def _verify_digest(assets, version):
         assert hashlib.file_digest(stream, "sha256").hexdigest() == expected, name
 
 
+def _check_orbital_conversion(run, work):
+    # One helium center, one Gaussian s shell and one spin-density orbital.
+    atom = struct.pack("<i6dii", 1, 0., 0., 0., 2., 0., 0., 2, 0)
+    primitives = (1., *([0.] * 36))
+    basis = struct.pack("<4i4i74d", 1, 1, 0, 1, 0, 0, 1, 0, *primitives, *primitives)
+    orbital = struct.pack("<iq3d2i", 1, 1, 1., -.375, -.5, 0, 0)
+    header = struct.pack("<2q8s6q", -1, 149839, bytes(8), 72, 80, 80 + len(atom),
+                         80 + len(atom) + len(basis), 0, 0)
+    binary = work / "spin state.unso"
+    binary.write_bytes(header + bytes(8) + atom + basis + orbital)
+    molden = work / "converted.molden.input"
+    assert not run("wavefunction", "convert", binary, "-o", molden)
+    report = json.loads(run("wavefunction", "orbitals", molden))
+    row, = report["rows"]
+    assert report["kind"] == "unso" and row["occupation"] == -.375, report
+
+
+def _check_vibration_default(run, work, log):
+    original = log.read_bytes()
+    alternate = original.replace(b"      3      -0.432453   0.581477  -0.552349",
+                                 b"      3      -0.432453   0.581477   0.252349")
+    assert alternate != original
+    combined = work / "two-frequency-jobs.out"
+    combined.write_bytes(original + alternate)
+    images = []
+    for name, group in (("default", ()), ("last", ("--group", 2)), ("first", ("--group", 1))):
+        image = work / f"{name}.gif"
+        run("vibration", combined, image, "--mode", 8, "--speed", 3, *group)
+        images.append(image.read_bytes())
+    assert all(image.startswith(b"GIF89a") for image in images)
+    assert images[0] == images[1] and images[0] != images[2]
+
+
 def _checks(run, work, examples, version, engine):
     assert run("--version").decode().strip() == version
     help_text = run("--help").decode()
@@ -111,7 +145,10 @@ def _checks(run, work, examples, version, engine):
                 "--width", "320", "--height", "240")
             images.append((work / path).read_bytes())
         assert all(data.startswith(b"\x89PNG\r\n\x1a\n") for data in images) and images[0] != images[1]
-    print("Verified packaged CLI: UTF-8 streams, frames, ORCA launcher, spectra, orbitals and biomolecular views.",
+    _check_orbital_conversion(run, work)
+    _check_vibration_default(run, work, log)
+    print("Verified packaged CLI: streams, frames, ORCA launcher, spectra, orbital conversion, "
+          "vibration group selection and biomolecular views.",
           flush=True)
 
 

@@ -8,8 +8,8 @@ from orcaview.cli_result_paths import scope_report
 from orcaview.results.optimization import optimization_runs
 
 
-def register(sub):
-    cmd = sub.add_parser("curve", help="Export an optimization, IRC or NEB energy curve")
+def register(parser_for):
+    cmd = parser_for("curve")
     cmd.add_argument("input", type=Path)
     cmd.add_argument("output", type=Path, help="PNG, JPG, BMP or PDF output")
     cmd.add_argument("--kind", choices=("optimization", "irc", "neb"), required=True)

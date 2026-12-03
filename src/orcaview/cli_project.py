@@ -15,16 +15,14 @@ from orcaview.core.models import Atom, Molecule
 from orcaview.io.xyz import write_xyz
 
 
-def register(sub):
-    resources = sub.add_parser("resources", help="Show new-job defaults and the recommendation for this host in JSON")
-    resources.set_defaults(handler=_resources)
-    preview = sub.add_parser("preview", help="Generate ORCA input from a structure or saved project")
+def register(parser_for):
+    preview = parser_for("preview")
     preview.add_argument("input", nargs="?", type=Path, help="Default: built-in water")
     preview.add_argument("-o", "--output", type=Path, help="Write UTF-8 input instead of stdout")
     preview.add_argument("--finite", action="store_true")
     calculation_flags(preview)
     preview.set_defaults(handler=_preview)
-    project = sub.add_parser("project", help="Import, create, configure or convert a project (or export XYZ)")
+    project = parser_for("project")
     source = project.add_mutually_exclusive_group()
     source.add_argument("input", nargs="?", type=Path)
     source.add_argument("--new", choices=("empty", "carbon", "water"))
@@ -34,17 +32,17 @@ def register(sub):
     project.add_argument("--format", choices=("project", "xyz"), help="Inferred from output extension by default")
     calculation_flags(project)
     project.set_defaults(handler=_project)
-    migrate = sub.add_parser("migrate", help="Migrate a schema 1 project to a new side-by-side project")
+    migrate = parser_for("migrate")
     migrate.add_argument("source", type=Path)
     migrate.add_argument("destination", type=Path)
     migrate.set_defaults(handler=_migrate)
-    native = sub.add_parser("native-input", help="Read or write independent UTF-8 ORCA input, preserving exact line endings")
+    native = parser_for("native-input")
     native.add_argument("input", nargs="?", default="-", help="Read a .inp file or '-' for standard input")
     native.add_argument("-o", "--output", default="-", help="Write a .inp file or '-' for standard output")
     native.add_argument("--from-log", action="store_true", help="Extract the echoed native input from an ORCA log or saved report")
     native.add_argument("--log-job", help="Select an echoed input by number or job label")
     native.set_defaults(handler=_native_input)
-    run = sub.add_parser("run", help="Execute a frozen input with an explicitly selected local ORCA")
+    run = parser_for("run")
     run.add_argument("input", type=Path)
     run.add_argument("--orca", required=True, type=Path, help="Absolute path to the ORCA executable")
     run.add_argument("--workdir", required=True, type=Path, help="Directory for isolated attempts and their logs")
@@ -56,7 +54,7 @@ def register(sub):
     run.add_argument("--native", action="store_true", help="Run the verbatim input deck or echoed ORCA job")
     run.add_argument("--companion", type=Path, action="append", default=[], help="Stage a native input dependency by basename (repeatable)")
     run.set_defaults(handler=run_attempt)
-    attempts = sub.add_parser("attempts", help="Read recorded execution statuses from a local workspace")
+    attempts = parser_for("attempts")
     attempts.add_argument("workdir", type=Path)
     select = attempts.add_mutually_exclusive_group()
     select.add_argument("--id", help="Show only this attempt")
@@ -67,17 +65,6 @@ def register(sub):
         select = command.add_mutually_exclusive_group()
         select.add_argument("--frame", type=int, help="Use a one-based XYZ trajectory or results frame for a new task")
         select.add_argument("--log-job", help="Continue an ORCA output job by its number or recorded label")
-
-
-def _resources(args):
-    from orcaview.core.resource_defaults import TARGET_CORES, TARGET_MAXCORE_MB, detect_resources
-    host = detect_resources()
-    cores, maxcore = host.recommend()
-    print(json.dumps({"cpu_limit": host.cpu_limit, "available_memory_mb": host.memory_mb,
-                      "target": {"cores": TARGET_CORES, "maxcore_mb": TARGET_MAXCORE_MB},
-                      "recommended": {"cores": cores, "maxcore_mb": maxcore, "total_mb": cores * maxcore}},
-                     indent=2))
-    return 0
 
 
 def _job_session(args):

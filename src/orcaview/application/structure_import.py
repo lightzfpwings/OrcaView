@@ -220,10 +220,10 @@ class PreparedMolden:
         return self.opened
 
 
-def prepare_gbw_open(path, converter, expected, cancel=None):
-    """Stage and validate a sidecar. Only the accepted GUI open request publishes it."""
+def prepare_gbw_open(path, converter, expected, cancel=None, *, destination=None):
+    """Stage and validate a Molden file before the caller publishes it."""
     path = Path(path).absolute()
-    target = molden_destination(path)
+    target = molden_destination(path) if destination is None else Path(destination).absolute()
     initial = file_state(path, follow_links=True)
     raw = path.read_bytes()
     gbw = ArtifactRef.from_bytes(raw, "orca-gbw", str(path))

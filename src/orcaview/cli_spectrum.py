@@ -10,8 +10,8 @@ from orcaview.results.spectrum_profile import PLOT_SIZES, PlotProfile, PlotStyle
 IMAGE_FORMATS = ("png", "jpg", "jpeg", "bmp", "pdf")
 
 
-def register(sub):
-    spectrum = sub.add_parser("spectrum", help="List spectra or export a printed table, sticks, sampled curve or image")
+def register(parser_for):
+    spectrum = parser_for("spectrum")
     spectrum.add_argument("input", type=Path, help="ORCA log or OrcaView project containing a log")
     spectrum.add_argument("--log-job", help="Select a printed job number or label within a compound report")
     spectrum.add_argument("--table", metavar="NUMBER_OR_KIND", help="One-based table number, unique kind or title")

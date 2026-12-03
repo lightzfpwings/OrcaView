@@ -15,7 +15,9 @@ from orcaview.gui.result_display import report_text
 from orcaview.gui.view_controls import DEFAULT_ROTATION_STEP, ViewControls
 from orcaview.gui.viewport import NormalModeViewport
 from orcaview.i18n import tr
-from orcaview.results.vibration_playback import AMPLITUDE_RANGE, DEFAULT_AMPLITUDE, DEFAULT_SPEED, SPEED_RANGE
+from orcaview.results.vibration_playback import (
+    AMPLITUDE_RANGE, DEFAULT_AMPLITUDE, DEFAULT_SPEED, SPEED_RANGE, latest_group_index,
+)
 
 
 class NormalModeDialog(QDialog):
@@ -114,8 +116,7 @@ class NormalModeDialog(QDialog):
         self.group_choice.setCurrentIndex(-1)
         self.group_choice.currentIndexChanged.connect(self._change_group)
         if frequency_line is None or not self.select_mode(frequency_line, mode_index):
-            latest = max(range(len(self.groups)), key=lambda index: self.groups[index].frequency_line)
-            self.group_choice.setCurrentIndex(latest)
+            self.group_choice.setCurrentIndex(latest_group_index(self.groups))
 
     def select_mode(self, frequency_line, mode_index=None):
         """Select by the ORCA frequency-table line and printed mode number."""

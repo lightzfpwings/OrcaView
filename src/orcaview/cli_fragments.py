@@ -13,8 +13,8 @@ from orcaview.editing import EditorService, GeometryEditCommand, SetElectronicSt
 from orcaview.editing.fragments import decode_fragment, encode_fragment, selected_fragment
 
 
-def register_fragments(sub):
-    parser = sub.add_parser("fragment", help="Transfer a bonded molecule as OrcaView fragment JSON")
+def register_fragments(parser_for):
+    parser = parser_for("fragment")
     commands = parser.add_subparsers(dest="fragment_action", required=True)
     export = commands.add_parser("export", help="Copy a connected molecule including its bonds and sketch")
     export.add_argument("input", type=Path)

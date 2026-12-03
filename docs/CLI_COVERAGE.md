@@ -1,0 +1,43 @@
+# CLI coverage audit · 命令行功能覆盖审计
+
+The current CLI covers the main file, molecular design, calculation, result and figure workflows. Some desktop configuration and live interaction remain available through `orcaview gui`. Commands that open a window or capture a workspace count as desktop access or automation of that capture. The audit lists a gap wherever reproducing the same output requires extra steps or desktop state.
+
+当前命令行覆盖主要的文件、结构设计、计算、结果和出图流程。仍有部分桌面设置和实时交互通过 `orcaview gui` 使用。打开窗口或截取工作区的命令计为桌面入口或截图自动化。需要额外步骤或桌面状态才能获得同等结果的项目在下文列出。
+
+## Workflow comparison · 流程对照
+
+| Desktop capability · 桌面功能 | CLI command or file workflow · 命令行入口 | Coverage · 覆盖情况 |
+| --- | --- | --- |
+| Open, import, save and migrate projects and molecular files · 打开、导入、保存和迁移项目与结构 | `project`, `project --new`, `project --demo`, `migrate`, `inspect`; select finite import with `--finite` | Scriptable. File, drag-and-drop and confirmation dialogs remain interactive. · 可批处理。文件选择、拖放和确认对话框仍为桌面交互。 |
+| 2D/3D editing, connectivity and rings, atom ordering, measurements, symmetry and geometry undo · 二维和三维编辑、成键和环、原子排序、测量、对称性与撤销 | `design --apply` or `design --script`, including `select`, `measure`, `symmetry`, `diagnostics`, `undo`, `redo` and `use-geometry` | Scriptable by row or stable ID. Undo/redo applies within a command, and saved revisions can be restored later. · 可按行号或稳定 ID 脚本化。撤销和重做作用于当次调用，保存的修订可在日后恢复。 |
+| Fragment clipboard, positioning, explicit hydrogen bonds and force-field relaxation · 分子片段剪贴板、定位、显式氢键和力场优化 | `fragment export/import`; `design` with `insert-fragment`, `translate-fragment`, `rotate-fragment`, `set-bond`, `clean-2d`, `optimize-3d` and `optimize-hbonds` | Equivalent file or standard-stream workflow. Clipboard shortcuts and drag previews remain interactive. Force-field operations depend on Open Babel. · 可用文件或标准流完成等效流程。系统剪贴板快捷键和拖拽预览仍为桌面交互。力场操作依赖 Open Babel。 |
+| Generate or retrieve a protein or DNA model, display the ribbon/cartoon and adjust the camera · 生成或获取蛋白质、DNA 模型，切换丝带或卡通，调整相机 | `design` with `generate-biopolymer`; `render --view ribbon` or `--view cartoon`; `gui --polymer-style`, `--left-zoom` and `--left-pan` | Scriptable geometry, images and initial camera. Live dual-pane rotation and independent framing run in the Design window. PDB ID retrieval requires network access. · 结构、出图和初始视角可脚本化。实时双视图旋转和独立取景在 Design 窗口操作。按 PDB ID 获取坐标需要联网。 |
+| Calculation form, method search, ORCA manual, input preview, export and log settings · 计算设置、方法搜索、ORCA 手册、输入预览、导出及日志参数 | `methods`, `manual`, `resources`, `preview`, `project`, `--edit-input`, `--set`, `--frame` and `--log-job` | Scriptable through the same method, input and validation rules. The form still provides interactive editing, prompts and ORCA manual browsing. · 复用方法、输入和校验规则。表单交互、对话提示和手册浏览由桌面提供。 |
+| Standalone native input editing and recovery of echoed decks · 原生输入编辑及回显输入恢复 | `native-input FILE`, `native-input -`, `native-input LOG --from-log --log-job JOB`; edit text with any editor or pipe | Scriptable byte-preserving input and export. The desktop's **Edit full log input** can inject the active coordinates into a supported recovered deck; the CLI recovers the echoed text, or uses structured `preview --edit-input` for settings it understands. · 可按原始字节读写。桌面的“编辑完整日志输入”可在支持的回显模板中注入当前坐标。CLI 可提取回显原文，或由 `preview --edit-input` 应用可解析的设置。 |
+| Local ORCA execution, timeout, cancellation and artifact inventory · 本地 ORCA 执行、超时、取消与产物清单 | `run`, `run --native`, `attempts --id ID --artifacts`, `attempts --cancel ID` | Scriptable on the three desktop platforms. Install ORCA separately. The managed native runner accepts an independent single-job deck and explicitly listed companion files. Use ORCA directly for dynamic Compound or other multi-job scripts. · 三个平台均可批处理。需另行安装 ORCA。受管原生执行支持独立单作业和显式列出的配套文件，动态 Compound 等多作业脚本由 ORCA 直接执行。 |
+| Result data, geometry history, provenance, table copy and follow-up task · 结果数据、几何历史、来源、表格复制及后续任务 | `inspect`, `results` with `--properties`, `--dataset`, `--geometry`, `--frames`, `--frame` and `--evidence`; `project`, `preview`, `design` or `run` with `--frame` | Scriptable structured file workflow. Clickable source rows, live highlighting and selected-table-range clipboard copy remain interactive. · 可通过结构化文件批处理。来源行定位、实时高亮和复制表格选区仍为桌面交互。 |
+| Optimization, IRC and NEB plots and trajectory navigation · 优化、IRC、NEB 曲线和轨迹导航 | `curve --kind optimization`, `--kind irc` or `--kind neb`; `results --optimization`, `--irc`, `--neb` and `--frames`; `render --frame` | Data and figures are scriptable, including point selection and projection of an available frame. Trajectory playback, scrubbing and the linked structure preview use the desktop. Missing companion coordinates cannot be reconstructed. · 数据和图形可批处理，包括选择曲线点和已有结构帧出图。轨迹播放、拖动时间轴和联动预览使用桌面。缺失的配套坐标无法重建。 |
+| Normal-mode playback and spectrum tables or figures · 正常振动模式播放和光谱表、图 | `results --normal-modes`, `vibration --mode N`, `spectrum --table` with `--format table`, `sticks`, `curve`, or a supported image type | Scriptable GIF/MP4, spectral data and figures. Vibration uses the last complete printed group by default. `--group` selects an earlier group. Live playback and chart hover controls remain interactive. · 可导出 GIF/MP4、光谱表和图。振动默认使用最后一个完整的输出组，可用 `--group` 选择较早的组。实时播放和图形悬停仍为桌面交互。 |
+| Frame-bound population display and color scales · 结构帧原子布居显示及色标 | `results --dataset`, `render --population`, `--population-mode`, `--population-colors`, `--population-range`, `--population-midpoint` and `--population-digits` | Data and static figure are scriptable. Named population presets and the live legend toggle are desktop settings. To reproduce a reversed scale, supply its color stops in reverse order. · 数据与静态图可脚本化。命名布居预设和实时图例开关由桌面管理。可按反向顺序显式传入颜色以复现反转色标。 |
+| ORCA orbital files, Molden and Cube, orbital display and decomposition · ORCA 轨道文件、Molden、Cube、轨道显示与分解 | `wavefunction convert`, `orbitals`, `composition`, `render`; `gui --workspace orbitals` | Conversion, selection, numerical contributions and figure exports are scriptable. The converter can use a supplied `orca_2mkl`. GPU fast-interaction and linked orbital/table navigation remain interactive. · 转换、选择、数值分解和出图可脚本化。可指定 `orca_2mkl`。GPU 快速交互及轨道与表的实时联动由桌面提供。 |
+| Wavefunction fields, population analysis and natural bond orbitals · 波函数场、布居分析和自然键轨道 | `wavefunction field`, `surface-esp`, `populations`, `nbo` and `render --nbo` | Scriptable scalar Cube, PLY, population and bond reports and supported isosurface figures. NumPy is required. · 可批量导出标量 Cube、PLY、布居和键分析报告及支持的等值面图。需要 NumPy。 |
+| Appearance, language packs, camera, desktop layout and version · 外观、语言包、相机、桌面布局和版本 | `settings appearance`, `settings language`, `render`, `gui --screenshot`, `gui --show-panel`, `gui --hide-panel` and `--version` | Persistent appearance/language and initial filename, workspace, panel visibility and camera are scriptable. Free docking, floating, resizing with the pointer and other session-only controls remain desktop interactions. · 外观和语言持久设置，以及文件、工作区、面板显隐和相机初始状态可脚本化。自由停靠、浮动、鼠标调节尺寸等仍为桌面交互。 |
+| Official update checking, package download and installation · 官方升级检查、下载及安装 | `update check`, `download`, `install`, `replace-current` and `--tag` | Scriptable with network access. The graphical prompt and relaunch controls remain desktop interfaces. · 联网可批处理。图形提示和重新打开控件使用桌面界面。 |
+
+## Command inventory · 命令清单
+
+`orcaview --help` lists 21 top-level commands. Use `--help` on the command or leaf you intend to run. Syntax, options and examples are described in the [English CLI manual](CLI.en.md) and the [中文 CLI 手册](CLI.md).
+
+`orcaview --help` 列出 21 个顶层命令。对相应命令或末级子命令运行 `--help` 可查看参数。语法、选项及示例见上面的双语手册。
+
+| Area · 类别 | Commands · 命令 |
+| --- | --- |
+| Files and geometry · 文件与结构 | `project`, `migrate`, `design`, `fragment export`, `fragment import` |
+| Input and execution · 输入与执行 | `manual`, `methods`, `resources`, `preview`, `native-input`, `run`, `attempts` |
+| Results and images · 结果与图形 | `inspect`, `results`, `curve`, `spectrum`, `render`, `vibration` |
+| Orbitals · 轨道 | `wavefunction convert`, `orbitals`, `composition`, `render`, `field`, `surface-esp`, `populations`, `nbo` |
+| Desktop and maintenance · 桌面与维护 | `gui`, `settings appearance`, `settings language`, `update check`, `update download`, `update install`, `update replace-current` |
+
+File and numerical workflows can be used without a display server. Images and animations use Qt offscreen, and MP4 also needs FFmpeg. The desktop distributions bundle the optional scientific and rendering dependencies. A Python source installation must provide the dependencies needed by the chosen command.
+
+文件和数值流程不需要显示服务。图像和动画使用 Qt 离屏后端，MP4 还需要 FFmpeg。桌面发行包装入相应的科学计算与渲染依赖。用 Python 安装源码时，需要按所用命令安装对应依赖。

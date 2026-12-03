@@ -10,8 +10,8 @@ from orcaview.gui.result_display import log_property_series, source_label
 from orcaview.results.optimization import optimization_runs
 
 
-def register(sub):
-    results = sub.add_parser("results", help="Inspect result history, geometry, datasets and source evidence")
+def register(parser_for):
+    results = parser_for("results")
     results.add_argument("input", type=Path, help="OrcaView project, ORCA log or structure")
     select = results.add_mutually_exclusive_group()
     select.add_argument("--geometry", metavar="SELECTOR", help="Geometry number, snapshot ID or frame ID")
@@ -35,8 +35,8 @@ def register(sub):
 
     from orcaview.cli_curve import register as register_curve
     from orcaview.cli_spectrum import register as register_spectrum
-    register_curve(sub)
-    register_spectrum(sub)
+    register_curve(parser_for)
+    register_spectrum(parser_for)
 
 
 def _pick(items, selector, keys, name):

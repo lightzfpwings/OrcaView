@@ -1,6 +1,8 @@
 """ORCA orbital identity, natural occupations and numerical decomposition references."""
 
 from concurrent.futures import CancelledError
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import math
 from pathlib import Path
 import struct
@@ -10,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from orcaview.application.structure_import import open_file_filters, prepare_gbw_open, read_linked_orbitals, read_structure_file
+from orcaview.cli import main
 from orcaview.core.models import Atom
 from orcaview.orca.orbital_files import ORCA_ORBITAL_SUFFIXES, molden_destination, orbital_kind
 from orcaview.results.orbital_basis import GaussianShell
@@ -35,7 +38,62 @@ def one_center_gbw(occupation):
     return header + bytes(8) + atom + basis + orbital
 
 
+def convert_command(*args):
+    stdout, stderr = StringIO(), StringIO()
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        code = main(["wavefunction", "convert", *map(str, args)])
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
 class OrbitalFileTests(unittest.TestCase):
+    def test_cli_converts_to_distinct_sidecar_and_replaces_only_when_requested(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "spin state.unso"
+            source.write_bytes(one_center_gbw(-.375))
+            sidecar = molden_destination(source)
+            self.assertEqual(convert_command(source), (0, "", ""))
+            self.assertEqual(read_structure_file(sidecar).orbitals.kind, "unso")
+
+            custom = root / "renamed.mold"
+            custom.write_bytes(b"existing data")
+            code, output, error = convert_command(source, "-o", custom)
+            self.assertEqual((code, output), (2, ""))
+            self.assertIn("--replace", error)
+            self.assertEqual(custom.read_bytes(), b"existing data")
+            self.assertEqual(convert_command(source, "-o", custom, "--replace"), (0, "", ""))
+            wave = read_structure_file(custom).orbitals
+            self.assertEqual((wave.kind, wave.orbitals[0].occupation), ("unso", -.375))
+            self.assertEqual(source.read_bytes(), one_center_gbw(-.375))
+
+    def test_cli_rejects_input_alias_and_preserves_existing_output_on_converter_failure(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "water.gbw"
+            source.write_bytes(b"orbital source")
+            code, output, error = convert_command(source, "-o", source, "--replace")
+            self.assertEqual((code, output), (2, ""))
+            self.assertIn("distinct from the input", error)
+
+            target = molden_destination(source)
+            target.write_bytes(b"original Molden")
+            converter = root / "orca_2mkl.exe"
+            converter.touch(mode=0o700)
+
+            def invalid_orbitals(raw, work, executable, cancel):
+                self.assertEqual(executable, converter)
+                self.assertEqual(raw, b"orbital source")
+                output = work / "wave.molden.input"
+                output.write_bytes(b"invalid Molden")
+                return output
+
+            with patch("orcaview.application.structure_import.run_converter", invalid_orbitals):
+                code, output, error = convert_command(source, "--converter", converter, "--replace")
+            self.assertEqual((code, output), (2, ""))
+            self.assertTrue(error.startswith("OrcaView: "))
+            self.assertFalse(list(root.glob(".orcaview-*")))
+            self.assertEqual(target.read_bytes(), b"original Molden")
+
     def test_sibling_sets_convert_independently_and_keep_identity_after_rename(self):
         with TemporaryDirectory() as tmp:
             base = Path(tmp) / "OH test"

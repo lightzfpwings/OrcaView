@@ -308,14 +308,13 @@ def _render_vibration(args):
     from orcaview.core.models import Molecule
     from orcaview.gui.normal_mode_export import save_mode_animation
     from orcaview.gui.viewport import NormalModeViewport
+    from orcaview.results.vibration_playback import latest_group_index
 
     report = load_session(Path(args.input), finite=args.finite).log_report
     if not report or not report.normal_modes:
         raise ValueError("No complete normal modes with matching coordinates were found")
     groups = report.normal_modes
-    if args.group is None and len(groups) > 1:
-        raise ValueError(f"This report contains {len(groups)} normal-mode groups. Select one with --group")
-    number = 1 if args.group is None else args.group
+    number = latest_group_index(groups) + 1 if args.group is None else args.group
     if not 1 <= number <= len(groups):
         raise ValueError(f"Normal-mode group must be from 1 to {len(groups)}")
     group = groups[number - 1]
