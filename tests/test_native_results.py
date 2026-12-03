@@ -263,6 +263,19 @@ class NativeResultsTests(unittest.TestCase):
             with self.subTest(code=code):
                 self.assert_rejected(inspect_orca_output(self.source(raw)), code)
 
+    def test_indexed_markers_retain_order_and_case_insensitive_status(self):
+        text = self.text + (
+            "\n\t*** SCF DID NOT CONVERGE AFTER 30 CYCLES. ***\n"
+            " THE OPTIMIZATION HAS CONVERGED!\n"
+            " Maximum number of optimization cycles reached\n"
+            "\t*** ſcf converged after 5 cycles ***\n"
+        )
+        evidence = inspect_orca_output(self.source(text)).evidence
+        self.assertIs(evidence.scf_converged, True)
+        self.assertIn("ſcf", text.splitlines()[evidence.scf_line - 1])
+        self.assertIs(evidence.optimization_converged, False)
+        self.assertIn("Maximum number", text.splitlines()[evidence.optimization_line - 1])
+
     def test_rejects_ambiguous_units_and_disagreement_between_geometry_tables(self):
         cases = (
             (self.text.replace("ANGSTROEM", "FURLONG"), "unsupported_geometry_unit"),

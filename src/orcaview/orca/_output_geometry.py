@@ -9,6 +9,7 @@ from ..core._validation import Versioned
 from ..core.elements import ATOMIC_NUMBERS
 from ..core.models import Atom, Molecule
 from ..core.units import BOHR_IN_ANGSTROM
+from ._output_rows import OutputRows
 
 
 _NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[EeDd][+-]?[0-9]+)?"
@@ -33,30 +34,16 @@ class OutputIssue(Versioned):
     line: Optional[int] = None
 
 
-def _matches(lines, pattern):
-    expression = re.compile(pattern, re.I)
-    for line_number, line in enumerate(lines, start=1):
-        match = expression.fullmatch(line)
-        if match:
-            yield line_number, match
-
-
-def _line_numbers(lines, pattern):
-    return [line_number for line_number, _ in _matches(lines, pattern)]
-
-
-def _coordinate_headings(lines):
+def _coordinate_headings(output):
     by_unit = {"angstrom": [], "bohr": [], "unsupported": []}
-    for number, line in enumerate(lines, 1):
-        match = _COORDINATE_HEADING.fullmatch(line)
-        if match:
-            by_unit[match.lastgroup].append(number)
+    for number, match in output.matches("C", _COORDINATE_HEADING):
+        by_unit[match.lastgroup].append(number)
     return by_unit["angstrom"], by_unit["bohr"], by_unit["unsupported"]
 
 
-def _input_echo(lines):
+def _input_echo(output):
     return [(line, match[1].partition("#")[0].strip())
-            for line, match in _matches(lines, r"\|\s*[0-9]+>\s*(.*)")]
+            for line, match in output.matches("|", r"\|\s*[0-9]+>\s*(.*)")]
 
 
 def _finite(token):
@@ -77,12 +64,13 @@ def _table(lines, heading):
         yield index + 1, line
 
 
-def _geometry(lines, angstrom, bohr, scf_line):
+def _geometry(output, angstrom, bohr, scf_line):
     if len(angstrom) != 1:
         if angstrom:
             return (), angstrom[0], OutputIssue("ambiguous_geometry", "Multiple coordinate tables in angstroms were found.", angstrom[1])
         return (), None, OutputIssue("missing_geometry", "No actual Cartesian coordinate table in angstroms was found.")
     heading = angstrom[0]
+    lines = output.rows
     atoms = []
     row_number = heading
     try:
@@ -96,7 +84,7 @@ def _geometry(lines, angstrom, bohr, scf_line):
     except ValueError as error:
         return (), heading, OutputIssue("invalid_geometry", str(error), row_number)
     count_before_scf = False
-    for line, match in _matches(lines, r"NUMBER OF ATOMS\s*\.{3,}\s*([0-9]{1,18})"):
+    for line, match in output.matches("N", r"NUMBER OF ATOMS\s*\.{3,}\s*([0-9]{1,18})"):
         if int(match[1]) != len(atoms):
             return (), heading, OutputIssue("conflicting_geometry", "The actual coordinates do not match the reported atom count.", line)
         if heading < line and (scf_line is None or line < scf_line):
@@ -182,9 +170,9 @@ def _crosscheck_bohr(lines, heading, bohr, atoms, scf_line):
     return None
 
 
-def _electronic_state(lines, echoed_lines, geometry_line, scf_line, atoms):
-    charges = [(line, match[1]) for line, match in _matches(lines, r"TOTAL CHARGE\s+CHARGE\s*\.{3,}\s*(.*)")]
-    multiplicities = [(line, match[1]) for line, match in _matches(lines, r"MULTIPLICITY\s+MULT\s*\.{3,}\s*(.*)")]
+def _electronic_state(output, echoed_lines, geometry_line, scf_line, atoms):
+    charges = [(line, match[1]) for line, match in output.matches("T", r"TOTAL CHARGE\s+CHARGE\s*\.{3,}\s*(.*)")]
+    multiplicities = [(line, match[1]) for line, match in output.matches("M", r"MULTIPLICITY\s+MULT\s*\.{3,}\s*(.*)")]
     echo_states = []
     for line, echoed in echoed_lines:
         match = _ECHO_STATE.fullmatch(echoed)
@@ -226,9 +214,9 @@ def _electronic_state(lines, echoed_lines, geometry_line, scf_line, atoms):
 
 def reported_geometry(text):
     """Read one explicit structure for a report, including a converged optimisation's final evaluation."""
-    lines = tuple(line.strip() for line in text.splitlines())
-    headings, bohr_headings, _ = _coordinate_headings(lines)
-    stationary = _line_numbers(lines, r"\*+\s*FINAL ENERGY EVALUATION AT THE STATIONARY POINT\s*\*+")
+    output = OutputRows(text.splitlines())
+    headings, bohr_headings, _ = _coordinate_headings(output)
+    stationary = output.line_numbers("F", r"\*+\s*FINAL ENERGY EVALUATION AT THE STATIONARY POINT\s*\*+")
     if len(headings) == 1:
         heading = headings[0]
     elif stationary:
@@ -237,10 +225,10 @@ def reported_geometry(text):
         return None
     if heading is None:
         return None
-    end = next((line for line in headings if line > heading), len(lines) + 1)
+    end = next((line for line in headings if line > heading), len(output.rows) + 1)
     bohr = [n for n in bohr_headings if heading < n < end]
-    atoms, _, issue = _geometry(lines, [heading], bohr, None)
+    atoms, _, issue = _geometry(output, [heading], bohr, None)
     if issue:
         return None
-    charge, mult, _, _, issue = _electronic_state(lines, _input_echo(lines), None, None, atoms)
+    charge, mult, _, _, issue = _electronic_state(output, _input_echo(output), None, None, atoms)
     return None if issue else (atoms, charge, mult, heading)

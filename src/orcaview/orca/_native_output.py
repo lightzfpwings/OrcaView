@@ -9,9 +9,10 @@ from ..core._validation import Versioned
 from ..core.models import Atom
 from ._output_geometry import (
     OutputIssue, _COORDINATE_HEADING, _DASHES, _ELEMENT, _NUMBER, _coordinate_headings, _electronic_state,
-    _finite, _geometry, _input_echo, _line_numbers, _matches, _table, bohr_nuclear_charges, cartesian_atoms,
+    _finite, _geometry, _input_echo, _table, bohr_nuclear_charges, cartesian_atoms,
     reported_geometry,
 )
+from ._output_rows import OutputRows
 
 
 _POPULATION_ROW = re.compile(rf"([0-9]{{1,18}})\s+({_ELEMENT})\s*:\s*({_NUMBER})(?:\s+({_NUMBER}))?")
@@ -21,6 +22,15 @@ _ECHO_TASK_BLOCK = re.compile(r"%(?:COMPOUND|MD|NEB)\b", re.I)
 _TOTAL_RUN_TIME = re.compile(
     r"TOTAL RUN TIME:\s+[0-9]+ days?\s+[0-9]+ hours?\s+[0-9]+ minutes?\s+[0-9]+ seconds?\s+[0-9]+ msec",
     re.I,
+)
+_SCF_EVENT = re.compile(
+    r"\**\s*SCF (?:(?P<converged>CONVERGED AFTER\s+[0-9]+\s+CYCLES?)|"
+    r"(?:NOT CONVERGED|DID NOT CONVERGE)(?:\s+AFTER\s+[0-9]+\s+CYCLES?)?[.!]?)\s*\**", re.I,
+)
+_OPTIMIZATION_EVENT = re.compile(
+    r"\**\s*(?:(?P<converged>THE OPTIMIZATION HAS CONVERGED)|THE OPTIMIZATION HAS NOT CONVERGED|"
+    r"(?:THE )?OPTIMIZATION DID NOT CONVERGE(?: BUT REACHED THE MAXIMUM NUMBER OF)?|"
+    r"MAXIMUM NUMBER OF OPTIMIZATION CYCLES REACHED)[.!]?\s*\**", re.I,
 )
 _OTHER_TASK_KEYS = frozenset(
     "OPT NORMALOPT TIGHTOPT LOOSEOPT VERYTIGHTOPT COPT L-OPT OPTTS SCAN IRC NEB NEB-TS NEB-CI MD DOCKER "
@@ -57,8 +67,8 @@ class NativeOutputEvidence(Versioned):
         return not self.issues
 
 
-def _energy(lines):
-    entries = list(_matches(lines, r"FINAL\s+SINGLE\s+POINT\s+ENERGY\b\s*(.*)"))
+def _energy(output):
+    entries = list(output.matches("F", r"FINAL\s+SINGLE\s+POINT\s+ENERGY\b\s*(.*)"))
     if not entries:
         return None, None, OutputIssue("missing_energy", "No final single-point energy was found.")
     heading, match = entries[0]
@@ -78,8 +88,8 @@ def _matches_printed_charge_sum(values, printed_total):
     return isclose(fsum(values), printed_total, rel_tol=0, abs_tol=len(values) * 0.5e-6 + 1e-7)
 
 
-def _mulliken(lines, atoms, charge, scf_line, normal_line):
-    headings = list(_matches(lines, r"MULLIKEN ATOMIC CHARGES\b(.*)"))
+def _mulliken(output, atoms, charge, scf_line, normal_line):
+    headings = list(output.matches("M", r"MULLIKEN ATOMIC CHARGES\b(.*)"))
     if not headings:
         return None, None, "The output has no Mulliken atomic charge table.", None
     heading, match = headings[0]
@@ -92,7 +102,7 @@ def _mulliken(lines, atoms, charge, scf_line, normal_line):
             raise ValueError("The Mulliken charge table lies outside the verified calculation interval.")
         values = []
         printed_total = None
-        for row_number, row in _table(lines, heading):
+        for row_number, row in _table(output.rows, heading):
             total = _MULLIKEN_SUM.fullmatch(row)
             if total and row_number < normal_line:
                 printed_total = _finite(total[1])
@@ -131,37 +141,27 @@ def _echo_has_other_task(echo):
 
 def parse_native_output(text: str) -> NativeOutputEvidence:
     """Identify an unambiguous, converged single-job ORCA 6.1.x energy and frame."""
-    lines = tuple(line.strip() for line in text.split("\n"))
-    banners = _line_numbers(lines, r"\*\s*O\s+R\s+C\s+A\s*\*")
-    versions = list(_matches(lines, r"PROGRAM\s+VERSION\s+(\S+)(?:\s+.*)?"))
-    normal_lines = _line_numbers(lines, r"\**\s*ORCA\s+TERMINATED\s+NORMALLY\s*\**")
-    abnormal_lines = _line_numbers(
-        lines, r"\**\s*ORCA\s+(?:FINISHED\s+BY\s+ERROR\s+TERMINATION|TERMINATED\s+ABNORMALLY)(?:\s+.*|\**)",
+    output = OutputRows(text.split("\n"))
+    banners = output.line_numbers("O", r"\*\s*O\s+R\s+C\s+A\s*\*")
+    versions = list(output.matches("P", r"PROGRAM\s+VERSION\s+(\S+)(?:\s+.*)?"))
+    normal_lines = output.line_numbers("O", r"\**\s*ORCA\s+TERMINATED\s+NORMALLY\s*\**")
+    abnormal_lines = output.line_numbers(
+        "O", r"\**\s*ORCA\s+(?:FINISHED\s+BY\s+ERROR\s+TERMINATION|TERMINATED\s+ABNORMALLY)(?:\s+.*|\**)",
     )
-    single_point = _line_numbers(lines, r"\**\s*SINGLE\s+POINT\s+CALCULATION\s*\**")
-    angstrom, bohr, unsupported_units = _coordinate_headings(lines)
-    echoes = _input_echo(lines)
+    single_point = output.line_numbers("S", r"\**\s*SINGLE\s+POINT\s+CALCULATION\s*\**")
+    angstrom, bohr, unsupported_units = _coordinate_headings(output)
+    echoes = _input_echo(output)
     echoed_other_tasks = [line for line, echo in echoes if _echo_has_other_task(echo)]
-    job_directives = _line_numbers(lines, r"\**\s*(?:COMPOUND JOB\b.*|\$\s*NEW_JOB\b.*)")
+    job_directives = output.line_numbers("C$", r"\**\s*(?:COMPOUND JOB\b.*|\$\s*NEW_JOB\b.*)")
     job_directives += [line for line, echo in echoes if re.match(r"\$\s*NEW_JOB\b|%COMPOUND\b", echo, re.I)]
-    other_tasks = _line_numbers(
-        lines, r"\**\s*(?:GEOMETRY OPTIMIZATION\b.*|VIBRATIONAL FREQUENCIES\b.*|"
+    other_tasks = output.line_numbers(
+        "GVANRMI", r"\**\s*(?:GEOMETRY OPTIMIZATION\b.*|VIBRATIONAL FREQUENCIES\b.*|"
         r"(?:ANALYTICAL|NUMERICAL) FREQUENCY\b.*|RELAXED SURFACE SCAN\b.*|"
         r"MOLECULAR DYNAMICS\b.*|IRC CALCULATION\b.*|NEB CALCULATION\b.*)",
     ) + echoed_other_tasks
-    scf_events = sorted(
-        [(line, True) for line in _line_numbers(lines, r"\**\s*SCF CONVERGED AFTER\s+[0-9]+\s+CYCLES?\s*\**")]
-        + [(line, False) for line in _line_numbers(
-            lines, r"\**\s*SCF (?:NOT CONVERGED|DID NOT CONVERGE)(?:\s+AFTER\s+[0-9]+\s+CYCLES?)?[.!]?\s*\**",
-        )],
-    )
-    optimization_events = sorted(
-        [(line, True) for line in _line_numbers(lines, r"\**\s*THE OPTIMIZATION HAS CONVERGED[.!]?\s*\**")]
-        + [(line, False) for line in _line_numbers(
-            lines, r"\**\s*(?:THE OPTIMIZATION HAS NOT CONVERGED|(?:THE )?OPTIMIZATION DID NOT CONVERGE"
-            r"(?: BUT REACHED THE MAXIMUM NUMBER OF)?|MAXIMUM NUMBER OF OPTIMIZATION CYCLES REACHED)[.!]?\s*\**",
-        )],
-    )
+    scf_events = [(line, bool(match["converged"])) for line, match in output.matches("S", _SCF_EVENT)]
+    optimization_events = [(line, bool(match["converged"]))
+                           for line, match in output.matches("TOM", _OPTIMIZATION_EVENT)]
 
     version_line, program_version = (versions[0][0], versions[0][1][1]) if versions else (None, None)
     scf_line, scf = scf_events[-1] if scf_events else (None, None)
@@ -169,12 +169,12 @@ def parse_native_output(text: str) -> NativeOutputEvidence:
     normal_line = next(iter(normal_lines), None)
     normal = False if abnormal_lines else True if normal_line is not None else None
     termination_line = abnormal_lines[0] if abnormal_lines else normal_line
-    atoms, geometry_line, geometry_issue = _geometry(lines, angstrom, bohr, scf_line)
+    atoms, geometry_line, geometry_issue = _geometry(output, angstrom, bohr, scf_line)
     charge, multiplicity, charge_line, mult_line, state_issue = _electronic_state(
-        lines, echoes, geometry_line, scf_line, atoms,
+        output, echoes, geometry_line, scf_line, atoms,
     )
-    energy, energy_line, energy_issue = _energy(lines)
-    mulliken, mulliken_line, mulliken_reason, mulliken_issue = _mulliken(lines, atoms, charge, scf_line, normal_line)
+    energy, energy_line, energy_issue = _energy(output)
+    mulliken, mulliken_line, mulliken_reason, mulliken_issue = _mulliken(output, atoms, charge, scf_line, normal_line)
 
     issues = [issue for issue in (geometry_issue, state_issue, energy_issue) if issue is not None]
     if program_version is None:
@@ -211,7 +211,7 @@ def parse_native_output(text: str) -> NativeOutputEvidence:
     if observed != sorted(set(observed)):
         issues.append(OutputIssue("inconsistent_evidence", "Version, geometry, SCF, energy or termination evidence is out of order for a single-point job."))
     if normal is True and len(normal_lines) == 1:
-        trailing = [(number, line) for number, line in enumerate(lines[termination_line:], termination_line + 1) if line]
+        trailing = [(number, line) for number, line in enumerate(output.rows[termination_line:], termination_line + 1) if line]
         if trailing and (len(trailing) != 1 or not _TOTAL_RUN_TIME.fullmatch(trailing[0][1])):
             extra_line = next((number for number, line in trailing if not _TOTAL_RUN_TIME.fullmatch(line)), trailing[0][0])
             issues.append(OutputIssue("multiple_jobs", "Text after the normal termination marker cannot be attributed to this calculation.", extra_line))

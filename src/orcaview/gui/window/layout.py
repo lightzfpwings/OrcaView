@@ -31,7 +31,6 @@ QMenuBar { padding: 5px; border-bottom: 1px solid #DDD5CB; }
 QMenu::item:selected, QMenuBar::item:selected { background: #F2E4E6; color: #904359; }
 QToolBar { padding: 10px; spacing: 9px; border-bottom: 1px solid #DDD5CB; }
 QPushButton { background: #FFFDF9; border: 1px solid #DDD5CB; border-radius: 5px; padding: 8px 13px; }
-QWidget#rotationControls QPushButton { padding: 8px 6px; }
 QPushButton:hover { background: #F2E4E6; border-color: #AB7884; }
 QPushButton#primary { background: #904359; color: white; border-color: #904359; }
 QPushButton#primary:hover { background: #79364B; }

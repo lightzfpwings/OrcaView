@@ -15,6 +15,9 @@ from .neb import NebPath, parse_neb_paths
 from .normal_modes import NormalModeGroup, parse_normal_modes
 
 
+_ECHO_LINE = re.compile(r"\s*\|\s*\d+>")
+
+
 @dataclass(frozen=True)
 class LogReport:
     source: ArtifactRef
@@ -81,7 +84,7 @@ def parse_log_report(lines, artifact, *, sections=None):
     if sections is None:
         sections = job_sections(lines)
     inputs = log_input_settings(lines, sections=sections)
-    lines = ["" if re.match(r"\s*\|\s*\d+>", line) else line for line in lines]
+    lines = ["" if "|" in line and _ECHO_LINE.match(line) else line for line in lines]
     properties, tables, normal_modes, optimization_frames = [], [], [], []
     irc_paths, neb_paths = [], []
     for n, (start, end) in enumerate(sections, 1):

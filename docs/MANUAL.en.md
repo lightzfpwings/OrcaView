@@ -2,7 +2,7 @@
 
 [简体中文](MANUAL.zh-CN.md) · [English command-line manual](CLI.en.md) · [Documentation index](README.md)
 
-OrcaView connects molecular design, ORCA input preparation and analysis of calculation outputs. The instructions apply to OrcaView 0.1.0a99 and the ORCA 6.1.1 method catalog. You can design, prepare input and read existing results without an ORCA installation. Install ORCA separately to run calculations.
+OrcaView connects molecular design, ORCA input preparation and analysis of calculation outputs. The instructions apply to OrcaView 0.1.0a99 and 0.1.0b1, which both use the ORCA 6.1.1 method catalog. You can design, prepare input and read existing results without an ORCA installation. Install ORCA separately to run calculations.
 
 ## Install and launch
 

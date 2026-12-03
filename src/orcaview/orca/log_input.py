@@ -7,6 +7,7 @@ from typing import Optional
 from ..core.models import CalculationSpec, Molecule
 from ..core.units import BOHR_IN_ANGSTROM
 from ._output_geometry import _coordinate_headings, _electronic_state, _input_echo, cartesian_atoms
+from ._output_rows import OutputRows
 from ._preview_deck import _tokens, block_fields
 from .input import inline_coordinate
 from .log_sections import SUBJOB, job_sections
@@ -116,7 +117,7 @@ def _substitute_printed_geometry(lines, output, charge, multiplicity):
     for ang in headings or (None,):
         try:
             # Å rows do not need Bohr corroboration to read the element identities.
-            atoms = cartesian_atoms(output, ang, None if ang is not None else next(iter(bohr), None))
+            atoms = cartesian_atoms(output.rows, ang, None if ang is not None else next(iter(bohr), None))
         except ValueError:
             continue
         block = [f"* xyz {charge} {multiplicity}"]
@@ -362,7 +363,7 @@ def log_input_settings(lines, base=None, *, sections=None):
             job = "Main job"
         else:
             job = f"Job {printed[1] if printed else number}"
-        output = [line.strip() for line in section]
+        output = OutputRows(section)
         charge, multiplicity, _, _, issue = _electronic_state(output, _input_echo(output), None, None, ())
         # The native reader accepts a wider range than the editable form.
         form_charge = charge if charge is not None and -2**31 <= charge < 2**31 else None
@@ -373,6 +374,6 @@ def log_input_settings(lines, base=None, *, sections=None):
                 calculation, error = None, issue.message
             else:
                 parsed_lines = _substitute_printed_geometry(_normalize_inline_end(payload), output, charge, multiplicity)
-                calculation, error = _parse_controls(parsed_lines, output, job, base)
+                calculation, error = _parse_controls(parsed_lines, output.rows, job, base)
             settings.append(LogInputSettings(job, start + first + 1, text, calculation, form_charge, form_mult, error))
     return tuple(settings)

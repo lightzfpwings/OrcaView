@@ -10,7 +10,7 @@ from orcaview.gui.view_orientation import in_frame
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtCore import QPoint, QPointF, QRect, Qt
     from PySide6.QtGui import QWheelEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QLabel, QPushButton, QStyle, QStyleOptionSpinBox, QWidget
@@ -54,6 +54,40 @@ class ViewControlTests(unittest.TestCase):
     def assert_vector(self, actual, expected):
         for observed, target in zip(actual, expected):
             self.assertAlmostEqual(observed, target, places=8)
+
+    def test_toolbar_frames_align_and_separators_mark_function_groups(self):
+        reset = self.window.view_toolbar.findChild(QPushButton, "resetView")
+        row = reset.parentWidget()
+
+        def rect(widget):
+            self.assertTrue(widget.isVisible(), widget.objectName())
+            return QRect(widget.mapTo(row, QPoint()), widget.size())
+
+        axes = [rect(row.findChild(QPushButton, f"viewAlong{axis}")) for axis in "XYZ"]
+        rotation = [rect(row.findChild(QPushButton, name)) for name in (
+            "rotateLeft", "rotateRight", "rotateForward", "rotateBackward", "rotateUp", "rotateDown",
+        )]
+        angle = rect(row.findChild(QDoubleSpinBox, "rotationAngle"))
+        bounds = rect(row.findChild(QLabel, "rotationAngleRange"))
+        reset_rect = rect(reset)
+        for control in [*axes, *rotation, angle]:
+            self.assertEqual((control.top(), control.height()), (reset_rect.top(), reset_rect.height()))
+        for button in [*axes, *rotation]:
+            self.assertEqual(button.width(), button.height())
+
+        gaps = [right.left() - left.right() - 1 for left, right in zip(rotation, rotation[1:])]
+        axis_gap = axes[1].left() - axes[0].right() - 1
+        self.assertEqual(gaps[::2], [axis_gap] * 3)
+        self.assertGreater(min(gaps[1::2]), axis_gap)
+        dividers = sorted((rect(widget) for widget in row.findChildren(QWidget, "viewControlSeparator")),
+                          key=QRect.left)
+        boundaries = ((reset_rect, axes[0]), (axes[-1], rotation[0]), (rotation[-1], angle))
+        self.assertEqual(len(dividers), len(boundaries))
+        for (left, right), divider in zip(boundaries, dividers):
+            self.assertLess(left.right(), divider.left())
+            self.assertLess(divider.right(), right.left())
+        self.assertLess(angle.right(), bounds.left())
+        self.assertLessEqual(abs(angle.center().y() - bounds.center().y()), 1)
 
     def test_rotation_buttons_show_distinct_icons_with_accessible_names(self):
         controls = self.window.findChild(QWidget, "rotationControls")

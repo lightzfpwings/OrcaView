@@ -14,14 +14,15 @@ def job_sections(lines):
     seen_version = False
     seen_banner = False
     for index, line in enumerate(lines):
-        if SUBJOB.fullmatch(line):
+        initial = line.lstrip()[:1].casefold()
+        if initial in ("*", "c", "j") and SUBJOB.fullmatch(line):
             starts.append(index)
-        elif _BANNER.fullmatch(line):
+        elif initial == "*" and _BANNER.fullmatch(line):
             if seen_banner or seen_version:
                 starts.append(index)
                 seen_version = False
             seen_banner = True
-        elif _VERSION.match(line):
+        elif initial == "p" and _VERSION.match(line):
             if seen_version:
                 starts.append(index)
             seen_version = True

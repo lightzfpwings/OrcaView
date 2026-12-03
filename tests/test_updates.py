@@ -64,6 +64,26 @@ class ReleaseUpdatesTest(unittest.TestCase):
         self.assertIsNone(self.check(data, system="Darwin", machine="x86_64").asset)
         self.assertIsNone(self.check(data, system="Linux", machine="aarch64").asset)
 
+    def test_last_alpha_discovers_first_beta_with_release_asset_names(self):
+        from orcaview.application.update_download import _check_asset
+
+        tag = "v0.1.0b1"
+        beta = release(tag, [WINDOWS, LINUX], preview=True)
+        beta["assets"].append(asset(tag, f"OrcaView-0.1.0b1.{MAC}"))
+        data = [release("v0.1.0a99", [MAC, WINDOWS, LINUX], preview=True), beta]
+        for system, arch, name in [("Darwin", "arm64", f"OrcaView-0.1.0b1.{MAC}"),
+                                   ("Windows", "AMD64", f"OrcaView-0.1.0b1-{WINDOWS}"),
+                                   ("Linux", "x86_64", f"OrcaView-0.1.0b1-{LINUX}")]:
+            with self.subTest(system=system):
+                result = self.check(data, "0.1.0a99", system, arch)
+                self.assertEqual(result.version, "0.1.0b1")
+                self.assertEqual(result.asset.name, name)
+                self.assertEqual(result.asset.sha256, HASH)
+                self.assertEqual(_check_asset(result.asset), "0.1.0b1")
+        self.assertIsNone(self.check(data, "0.1.0b1"))
+        self.assertEqual(self.check(data + [release("v0.1.0b2", preview=True)], "0.1.0b1").version,
+                         "0.1.0b2")
+
     def test_macos_release_filename_and_checksum_manifest(self):
         from orcaview.application.update_download import _check_asset
 

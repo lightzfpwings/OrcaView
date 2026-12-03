@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
 )
 
 from orcaview.gui.numeric_fields import IntegerField
-from orcaview.gui.view_controls import axis_view_controls
+from orcaview.gui.view_controls import axis_view_controls, reset_view_button
 from orcaview.gui.viewport import MoleculeViewport
 from orcaview.core.provenance import ArtifactRef, Provenance
 from orcaview.i18n import tr
@@ -30,9 +30,7 @@ class FramePreview(QWidget):
         self.viewport.setMinimumSize(270, 205)
         self.viewport.setAccessibleName(tr("Structure preview"))
         layout.addWidget(self.viewport, 1)
-        self.reset = QPushButton(tr("Reset view"))
-        self.reset.setAutoDefault(False)
-        self.reset.clicked.connect(self.viewport.fit)
+        self.reset = reset_view_button(lambda: self.viewport)
         controls = QHBoxLayout()
         controls.addWidget(self.reset)
         self.axis_controls = axis_view_controls(lambda: self.viewport)

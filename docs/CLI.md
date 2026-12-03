@@ -2,7 +2,7 @@
 
 [English](CLI.en.md) · [中文桌面手册](MANUAL.zh-CN.md) · [CLI 覆盖矩阵](CLI_COVERAGE.md)
 
-本手册适用于 OrcaView 0.1.0a99。
+本手册适用于 OrcaView 0.1.0a99 和 0.1.0b1。
 
 运行 `orcaview --help` 查看入口，子命令和嵌套命令均支持 `--help`。示例中以 `Examples/` 开头的路径指桌面包附带的文件。请在可写目录运行，路径带空格时加引号。
 
