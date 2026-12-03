@@ -21,6 +21,7 @@ _COMMANDS = (
     ("attempts", "Read recorded execution statuses from a local workspace", "cli_project"),
     ("fragment", "Transfer a bonded molecule as OrcaView fragment JSON", "cli_design"),
     ("design", "Inspect or edit a structure with a sequence of JSON operations", "cli_design"),
+    ("pdb", "Search RCSB PDB and download deposited PDB or DNA coordinates", "cli_pdb"),
     ("results", "Inspect result history, geometry, datasets and source evidence", "cli_results"),
     ("curve", "Export an optimization, IRC or NEB energy curve", "cli_results"),
     ("spectrum", "List spectra or export a printed table, sticks, sampled curve or image", "cli_results"),

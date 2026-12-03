@@ -2,7 +2,7 @@
 
 [English](CLI.en.md) · [中文桌面手册](MANUAL.zh-CN.md) · [CLI 覆盖矩阵](CLI_COVERAGE.md)
 
-本手册适用于 OrcaView 0.1.0a98。
+本手册适用于 OrcaView 0.1.0a99。
 
 运行 `orcaview --help` 查看入口，子命令和嵌套命令均支持 `--help`。示例中以 `Examples/` 开头的路径指桌面包附带的文件。请在可写目录运行，路径带空格时加引号。
 
@@ -47,6 +47,7 @@
 | 应用编辑过的输入并规范化 | `preview water.xyz --edit-input edited.inp -o normalized.inp` |
 | 将同一份编辑保存为项目 | `project water.xyz --edit-input edited.inp -o edited.oview.json` |
 | 读写独立原生 ORCA 输入、通过管道编辑 | `native-input job.inp`、`native-input - -o edited.inp`，保留 UTF-8 BOM 与原始换行 |
+| 检索公开 PDB、筛选含 DNA 的条目并下载原始坐标 | `pdb search`、`pdb info`、`pdb download` |
 | 结构设计、选区、键长、补氢、二维整理、三维优化、恢复历史和片段传递 | `design INPUT --script steps.json -o edited.oview.json`、`fragment export`、`fragment import`。[设计命令](CLI_DESIGN.md) |
 | 计算方法、主机资源和手册 | `methods`、`methods B3LYP --blocks`、`resources`、`manual MaxIter` |
 | 运行本地作业、查询执行记录和产物 | `run opt.oview.json --orca /absolute/path/to/orca --workdir attempts`、`attempts attempts --id ID --artifacts` |
@@ -93,6 +94,22 @@ orcaview design --apply '{"op":"generate-biopolymer","polymer":"dna","value":"AC
 | 设计分子片段、环或骨架 | `insert-fragment`、`translate-fragment`、`rotate-fragment`、`insert-ring`、`generate-biopolymer` |
 | 处理二维草图和三维优化 | `move-sketch-atom`、`set-sketch-layout`、`clean-2d`、`optimize-3d`、`optimize-hbonds` |
 | 补氢、设置电子态或切换修订 | `add-hydrogen`、`add-hydrogens`、`set-electronic-state`、`use-geometry`、`undo`、`redo` |
+
+## 打开 RDKit 和下载公开结构
+
+```sh
+orcaview project molecule.rdkit --rdkit-record 2 --no-optimize-3d -o original.oview.json
+orcaview project molecule.rdkit --rdkit-record 2 --optimize-3d -o optimized.oview.json
+orcaview pdb search "DNA dodecamer" --dna --limit 6
+orcaview pdb info 1BNA
+orcaview pdb download 1BNA --dna --format mmcif -o 1bna.mmcif
+```
+
+RDKit 导入使用 JSON 或 CommonChem 交换文件。带格式文件头的普通 `.json` 会按内容识别。批处理默认读取第一个分子和文件内已有构象。`--rdkit-record` 从 1 开始，可选用 `--optimize-3d` 对符合条件的结构进行 Open Babel 优化，并在项目里记录力场。这两个选项也适用于 `preview`、`run`、`design`、`render` 和 `gui`。[RDKit JSON 格式](https://www.rdkit.org/docs/RDKit_Book.html#json-support)
+
+`pdb search --dna` 可直接浏览含 DNA 的条目。`pdb download` 保存原始坐标文件，并在 JSON 中报告文件路径、编号、下载 URL 和 SHA-256。下载时加 `--dna` 可要求条目含有已存档的 DNA。需要覆盖同名文件时加 `--replace`。[RCSB 结构文件服务](https://www.rcsb.org/docs/programmatic-access/file-download-services)
+
+Windows 上用 `settings file-associations` 查询登记状态，`--register` 注册候选应用，`--open-settings` 打开系统设置供最后确认。
 
 ## 查询结果与导出数据
 

@@ -204,6 +204,8 @@ class MainWindow(CalculationControls, InputPreviewActions, WorkspaceNavigation, 
                 self._start_read(path, read_native_session)
             elif fmt == "orca-gbw":
                 self.open_gbw(path)
+            elif fmt == "rdkit-json":
+                self.open_rdkit(path)
             elif fmt == "xyz" and path.stat().st_size <= 64 * 1024:
                 # Small XYZ files can be opened immediately without an external converter.
                 result = read_structure_file(path)

@@ -14,12 +14,15 @@ from orcaview import __version__
 from orcaview.application.document import MoleculeDocument
 from orcaview.application.session import Session
 from orcaview.core.provenance import ArtifactRef, Provenance
-from orcaview.io.babel_structure import BABEL_FORMATS, XYZFrame, has_xyz_header, read_babel_structure, read_xyz_frames
+from orcaview.io.babel_structure import (
+    BABEL_FORMATS, XYZFrame, has_mmcif_header, has_xyz_header, read_babel_structure, read_xyz_frames,
+)
 from orcaview.io.cube import CubeData, read_cube
 from orcaview.io.molden_orbitals import MoldenOrbitals, read_molden_orbitals
 from orcaview.io.nwchem_input import read_nwchem_input
 from orcaview.io.qchem_input import read_qchem_input
 from orcaview.io.quantum_structure import QUANTUM_FORMATS, read_quantum_structure
+from orcaview.io.rdkit_json import RDKIT_EXTENSIONS, RDKitDocument, has_rdkit_json_header, parse_rdkit_json
 from orcaview.io.structure_record import PeriodicStructureError, StructureRecord
 from orcaview.orca.gbw import file_state, publish_molden, run_converter
 from orcaview.orca.gbw_molden import has_builtin_layout
@@ -30,19 +33,35 @@ from orcaview.preferences import read_preferences
 _EXTRA_FORMATS = {".qcin": "qchem-input", ".in": "qchem-input", ".input": "quantum-input", ".nw": "nwchem-input",
                   ".nwi": "nwchem-input", **dict.fromkeys(ORCA_ORBITAL_SUFFIXES, "orca-gbw"),
                   ".cube": "gaussian-cube", ".cub": "gaussian-cube", ".trj": "xyz", ".allxyz": "xyz"}
-_FORMATS = {**BABEL_FORMATS, **QUANTUM_FORMATS, **_EXTRA_FORMATS}
+_MOLECULE_FORMATS = {**BABEL_FORMATS, **dict.fromkeys(RDKIT_EXTENSIONS, "rdkit-json")}
+_FORMATS = {**_MOLECULE_FORMATS, **QUANTUM_FORMATS, **_EXTRA_FORMATS}
+_SUFFIXES = tuple(suffix for suffix in sorted(_FORMATS, key=len, reverse=True) if suffix.startswith("."))
 _WAVEFUNCTION = {"molden", "gaussian-fchk", "wfn", "wfx", "mwfn", "orca-gbw"}
 _FILE_PROBE_BYTES = 64 * 1024
 
 
+def _probe_structure(raw):
+    if raw is None:
+        return None
+    probe = raw[:_FILE_PROBE_BYTES]
+    if has_xyz_header(probe):
+        return "xyz"
+    if has_rdkit_json_header(probe):
+        return "rdkit-json"
+    if has_mmcif_header(probe):
+        return "mmcif"
+    return None
+
+
 def structure_format(path, raw=None):
     name = path.name.lower()
-    if raw is not None and has_xyz_header(raw[:_FILE_PROBE_BYTES]):
-        return "xyz"
+    content_format = _probe_structure(raw)
+    if content_format is not None:
+        return content_format
     if name in _FORMATS:
         return _FORMATS[name]
-    for suffix in sorted(_FORMATS, key=len, reverse=True):
-        if suffix.startswith(".") and name.endswith(suffix):
+    for suffix in _SUFFIXES:
+        if name.endswith(suffix):
             fmt = _FORMATS[suffix]
             if raw is not None and suffix in (".in", ".inp", ".input"):
                 # These extensions are shared by several electronic structure packages.
@@ -62,12 +81,13 @@ def structure_format(path, raw=None):
 
 
 def open_file_format(path, raw=None):
-    """Recognize XYZ by its content before using the filename for other readers."""
+    """Recognize content signatures before using the filename for other readers."""
     if raw is None and path.is_file():
         with path.open("rb") as stream:
             raw = stream.read(_FILE_PROBE_BYTES)
-    if raw is not None and has_xyz_header(raw[:_FILE_PROBE_BYTES]):
-        return "xyz"
+    content_format = _probe_structure(raw)
+    if content_format is not None:
+        return content_format
     suffix = path.suffix.lower()
     if suffix == ".json":
         return "orcaview-project"
@@ -86,14 +106,15 @@ def open_file_filters(translate=str):
     def patterns(keys):
         return " ".join("*" + key if key.startswith(".") else f"{key.upper()} {key}" for key in keys)
 
-    structure = patterns(BABEL_FORMATS)
+    structure = patterns(_MOLECULE_FORMATS)
     inputs = patterns(key for key, value in _FORMATS.items()
-                      if key not in BABEL_FORMATS and value not in _WAVEFUNCTION
+                      if key not in _MOLECULE_FORMATS and value not in _WAVEFUNCTION
                       and value not in {"gaussian-cube", "xyz"})
     waves = patterns(key for key, value in _FORMATS.items() if value in _WAVEFUNCTION)
     cubes = patterns(key for key, value in _FORMATS.items() if value == "gaussian-cube")
     groups = (("Supported files", f"{structure} *.trj *.allxyz {inputs} {waves} {cubes} *.out *.log *.oview.json *.json"),
               ("Molecular and crystal structures", structure), ("XYZ trajectories", "*.xyz *.extxyz *.trj *.allxyz"),
+              ("RDKit molecule JSON", f"{patterns(RDKIT_EXTENSIONS)} *.json"),
               ("Quantum chemistry input", inputs),
               ("ORCA output and logs", "*.out *.log"), ("Wavefunctions", waves), ("Cube grids", cubes),
               ("OrcaView projects", "*.oview.json *.json"), ("All files", "*"))
@@ -134,6 +155,8 @@ class OpenedStructure:
             parameters.append(("backbone_links", json.dumps(record.backbone_links, separators=(",", ":"))))
         if record.generated_3d:
             parameters.append(("geometry_generation", "Open Babel 3D"))
+        if record.optimization_method:
+            parameters.append(("geometry_optimization", f"Open Babel {record.optimization_method}"))
         if record.removed_periodicity:
             parameters.append(("periodicity", "removed"))
         origin = Provenance("import", "orcaview.structure-import", __version__,
@@ -143,6 +166,38 @@ class OpenedStructure:
         session.molden_orbitals = self.orbitals
         session.cube_grid = self.cube_grid
         return session
+
+
+@dataclass(frozen=True)
+class PreparedRDKit:
+    document: RDKitDocument
+    source: ArtifactRef
+
+    @property
+    def record_names(self):
+        return self.document.record_names
+
+    def select(self, number=1, *, optimize_3d=False, cancel=None):
+        from orcaview.application.rdkit_geometry import prepare_geometry
+
+        if cancel is not None and cancel.is_set():
+            raise CancelledError()
+        record = prepare_geometry(self.document.geometry(number), optimize_3d)
+        if cancel is not None and cancel.is_set():
+            raise CancelledError()
+        return OpenedStructure(record, self.source)
+
+
+def _prepared_rdkit(path, raw):
+    return PreparedRDKit(parse_rdkit_json(raw, path.stem), ArtifactRef.from_bytes(raw, "rdkit-json", str(path)))
+
+
+def prepare_rdkit_open(path):
+    """Read a collection once, then select and prepare a single molecule for display."""
+    path = Path(path).resolve()
+    if not path.is_file():
+        raise ValueError("Select a regular file.")
+    return _prepared_rdkit(path, path.read_bytes())
 
 
 def find_converter(*, desktop=True):
@@ -295,12 +350,16 @@ def read_linked_orbitals(source, project_path=None, cancel=None):
     return wave
 
 
-def read_structure_file(path, confirmation=None, cancel=None):
+def read_structure_file(path, confirmation=None, cancel=None, *, optimize_3d=False, rdkit_record=1):
     path = Path(path).resolve()
     if not path.is_file() and confirmation is None:
         raise ValueError("Select a regular file.")
     raw = path.read_bytes() if confirmation is None else confirmation.raw
     fmt = structure_format(path, raw)
+    if fmt == "rdkit-json":
+        return _prepared_rdkit(path, raw).select(rdkit_record, optimize_3d=optimize_3d, cancel=cancel)
+    if optimize_3d or rdkit_record != 1:
+        raise ValueError("RDKit molecule selection and import optimization require an RDKit molecule JSON file.")
     if fmt == "gaussian-cube":
         cube = read_cube(path, raw, cancel)
         record = StructureRecord(cube.molecule, source_unit=cube.source_unit)

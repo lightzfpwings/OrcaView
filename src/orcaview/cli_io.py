@@ -73,9 +73,12 @@ def session_from_result_frame(session, number, calculation=None):
 
 
 def load_session(path, *, finite=False, calculation=None, allow_trajectory=False, log_for_input=False,
-                 frame=None, log_job=None):
+                 frame=None, log_job=None, rdkit_record=None, optimize_3d=None):
     source = Path(path).expanduser().resolve()
     fmt = open_file_format(source)
+    rdkit = fmt == "rdkit-json"
+    if not rdkit and (rdkit_record is not None or optimize_3d is not None):
+        raise ValueError("RDKit record and optimization options require an RDKit JSON file.")
     if frame is not None and (type(frame) is not int or frame < 1):
         raise ValueError("Frame numbers start at 1.")
     if log_job is not None and (fmt != "orca-output" or frame is not None):
@@ -86,7 +89,8 @@ def load_session(path, *, finite=False, calculation=None, allow_trajectory=False
     reader = read_structure_file
     if fmt == "orca-output":
         reader = read_log_for_input if log_for_input or log_job is not None else read_native_session
-    result = reader(source)
+    result = (reader(source, rdkit_record=1 if rdkit_record is None else rdkit_record, optimize_3d=bool(optimize_3d))
+              if rdkit else reader(source))
     if isinstance(result, PeriodicFile):
         if not finite:
             raise ValueError("This file declares periodicity. Use --finite to import a finite structure.")
@@ -139,6 +143,13 @@ def check_output(input_path, output_path):
     first, second = Path(input_path), Path(output_path)
     if first.resolve() == second.resolve() or (first.exists() and second.exists() and first.samefile(second)):
         raise ValueError("Choose an output path distinct from the input file.")
+
+
+def check_project_output(input_path, output_path, *, allow_in_place=False):
+    if (allow_in_place and input_path and output_path and input_path.resolve() == output_path.resolve()
+            and open_file_format(input_path) == "orcaview-project"):
+        return
+    check_output(input_path, output_path)
 
 
 def write_text(path, text):

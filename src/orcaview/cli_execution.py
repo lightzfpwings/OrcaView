@@ -4,6 +4,7 @@ from dataclasses import asdict, fields
 import json
 
 from orcaview.cli_calculation import configure
+from orcaview.cli_import_options import rdkit_options
 from orcaview.cli_io import read_echoed_input
 from orcaview.core.models import CalculationSpec
 from orcaview.core.provenance import ArtifactRef
@@ -66,6 +67,8 @@ def run_attempt(args):
 
     if args.companion and not args.native:
         raise ValueError("--companion requires --native.")
+    if args.native and rdkit_options(args):
+        raise ValueError("RDKit import options cannot change a frozen native input.")
     snapshot, budget = _native_input(args) if args.native else _structured_input(args)
     runner = LocalOrcaRunner(args.workdir, budget=budget)
     try:

@@ -2,7 +2,7 @@
 
 [English](MANUAL.en.md) · [中文命令行手册](CLI.md) · [文档索引](README.md)
 
-OrcaView 用于分子设计、准备 ORCA 输入和分析计算结果。本手册适用于 OrcaView 0.1.0a98 及其中的 ORCA 6.1.1 方法目录。设计结构、生成输入和读取已有输出可独立完成。运行新计算需要另装 ORCA。
+OrcaView 用于分子设计、准备 ORCA 输入和分析计算结果。本手册适用于 OrcaView 0.1.0a99 及其中的 ORCA 6.1.1 方法目录。设计结构、生成输入和读取已有输出可独立完成。运行新计算需要另装 ORCA。
 
 ## 安装与启动
 
@@ -15,6 +15,10 @@ OrcaView 用于分子设计、准备 ORCA 输入和分析计算结果。本手�
 | Linux x86-64 | 将 tar.gz 解压到单独目录，从图形桌面在该目录运行 `./OrcaView`。Qt 需要 glibc 2.28 或更新版本及图形桌面库。 | 运行 `sha256sum /path/to/package.tar.gz`。 |
 
 三个桌面包均自带 Python、Qt、Open Babel、FFmpeg 和示例。Debian 或 Ubuntu 如提示无法加载 Qt 平台插件，可检查 `libxcb-cursor0`、`libxkbcommon-x11-0`、`libegl1` 和 `libgl1`。SSH、服务器或批处理场景参见[命令行手册](CLI.md)。从源码安装时，核心功能支持 Python 3.9 及以上版本。在虚拟环境中运行 `python -m pip install -e ".[gui]"` 安装图形功能依赖。[构建与运行环境](../packaging/desktop/README.md)
+
+### Windows 默认打开程序
+
+把便携版解压到计划长期使用的目录。打开 OrcaView，选择 **帮助 → Windows 默认应用…** 在当前用户下注册，再在 Windows 设置中为 `.xyz` 和其他所需的文件类型选择 OrcaView。移动 `OrcaView.exe` 后，从新位置重新执行注册。[微软默认应用说明](https://support.microsoft.com/windows/change-default-apps-in-windows-e5d82cad-17d1-c53b-3505-f10a32e1894d)
 
 ## 第一个项目
 
@@ -32,12 +36,20 @@ Windows 和 Linux 用 `Ctrl+O` 打开、`Ctrl+S` 保存，macOS 用 `⌘O` 和 `
 | `.oview.json` | **文件 → 打开项目…** 恢复项目及记录的结构修订。归档项目时保留关联的计算输出和波函数文件。 |
 | XYZ 和扩展 XYZ | **打开文件…** 按内容识别。单帧进入 **结果**。有效的多帧序列即使使用其他文件名，也会在 **结果** 打开轨迹窗口。 |
 | MOL、SDF、MOL2、PDB、SMILES 和 InChI | **打开文件…** 提取结构。部分格式由 Open Babel 处理，二维输入可以生成三维初始构象。这类普通结构通常进入 **输入**，可切到 **设计** 编辑。 |
+| RDKit JSON 和 CommonChem | 打开导出的文件，选择分子记录，并选择是否用 Open Babel 优化三维几何。 |
+| PDBx/mmCIF | 打开已存档的大分子坐标，含具有 PDBx 文件头的 `.cif`。工作区使用有限的笛卡尔坐标。 |
 | 量子化学输入和相关结构文件 | 可从受支持的 ORCA、Gaussian、Q-Chem 和 NWChem 输入、Gaussian 格式化检查点及支持的轨道格式中提取结构。需要原样编辑 ORCA 输入时，使用 **文件 → 编辑原生 ORCA 输入…**。 |
 | 带周期晶胞的 CIF、VASP 等受支持的结构 | 需要按有限结构处理时，再确认移除周期性。将有限结构另存为项目，并保留原始晶胞文件。 |
 | ORCA `.out` 和 `.log` | **打开文件…** 或 **导入计算结果** 将可用的几何和报告载入 **结果**。**读取 ORCA 输出摘要…** 可在保留当前项目的同时查看独立报告。有些日志可在缺少可导入几何时查看。 |
 | Molden、Cube 和支持的 ORCA 轨道二进制文件 | 轨道或网格可用时进入 **Orbitals**。对于 ORCA 二进制，可选择打开已有的 Molden 转换文件，或转换源文件后打开。 |
 
 项目保存当前几何、稳定的原子标识、成键标注、计算参数、几何修订、独立二维草图及关联数据和来源。请在工作目录保留原始结构、附属文件和计算输出。重开含链接的项目时会检查 Molden 或 Cube 的内容摘要。移动项目时一并保留内容一致的副本。基于结果帧创建新任务前，可以先另存一份项目。
+
+### RDKit 文件与在线结构
+
+OrcaView 可识别 `.rdkit`、`.rdjson`、`.rdkitjson`、`.commonchem` 及带 RDKit 或 CommonChem 文件头的普通 `.json`。导入对话框默认保留已有坐标，也可选择 Open Babel 预优化。只有分子图时可生成二维布局。带立体化学标记的分子需要先提供三维构象才能优化。需要的显式氢应在 RDKit 导出前添加。[RDKit JSON 格式](https://www.rdkit.org/docs/RDKit_Book.html#json-support)
+
+打开 **文件 → 下载 PDB 或 DNA…**，输入 PDB 编号或关键词。勾选 **含有 DNA 聚合物** 可筛选含 DNA 的结构。下载原始 PDB 或 PDBx/mmCIF 文件后，可在设计工作区打开。缺少旧式 PDB 文件时选 mmCIF。下载文件保留完整存档条目中已有的链和配体。文件包含多个结构模型，或同一原子有多套备选坐标时，可下载完整文件，再提取单个模型和构象打开。设计页的 DNA 和蛋白质生成器也可从首个存档模型提取相应聚合物，或根据序列生成理想化结构。[RCSB PDB 文件服务](https://www.rcsb.org/docs/programmatic-access/file-download-services)
 
 ## 分子设计
 

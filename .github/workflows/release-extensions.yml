@@ -119,6 +119,10 @@ jobs:
         if: hashFiles('packaging/check_cli.py') != ''
         shell: bash
         run: python packaging/check_cli.py assets "$RELEASE_TAG"
+      - name: Exercise Windows file associations from the portable package
+        if: runner.os == 'Windows' && hashFiles('packaging/check_windows_associations.py') != ''
+        shell: bash
+        run: python packaging/check_windows_associations.py assets "$RELEASE_TAG"
       - name: Get the interaction tests from the workflow revision for a manual recheck
         if: github.event_name == 'workflow_dispatch' && hashFiles('tests/test_design_targets.py') != ''
         uses: actions/checkout@v4

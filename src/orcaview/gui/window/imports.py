@@ -10,10 +10,11 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from orcaview.i18n import diagnostic_text, tr
+from orcaview.application.archive_import import open_archive_coordinates
 from orcaview.application.session import Session
 from orcaview.application.structure_import import (
-    OpenedStructure, OpenedTrajectory, PeriodicFile, PreparedMolden, open_file_format, prepare_gbw_open,
-    read_structure_file,
+    OpenedStructure, OpenedTrajectory, PeriodicFile, PreparedMolden, PreparedRDKit, open_file_format,
+    prepare_gbw_open, prepare_rdkit_open, read_structure_file,
 )
 from orcaview.core.models import CalculationSpec
 from orcaview.gui.gbw_dialog import GbwOpenDialog
@@ -46,6 +47,36 @@ class FileImportActions:
                 self._start_read(path, prepare_gbw_open, dialog.converter, dialog.expected, self._read_cancel,
                                  after_open=after_open)
                 self.statusBar().showMessage(tr("Converting {path.name} to Molden…", path=path))
+        dialog.deleteLater()
+
+    def open_rdkit(self, path, after_open=None):
+        if self.open_file_action.isEnabled():
+            self._start_read(path, prepare_rdkit_open, after_open=after_open)
+
+    def _select_rdkit_record(self, path, prepared, after_open):
+        from orcaview.gui.rdkit_open_dialog import RDKitOpenDialog
+
+        dialog = RDKitOpenDialog(path.name, prepared.record_names, self)
+        if dialog.exec():
+            number, optimize = dialog.options
+            self._read_cancel = Event()
+            cancel = self._read_cancel
+
+            def read_selected(_path):
+                return prepared.select(number, optimize_3d=optimize, cancel=cancel)
+
+            self._start_read(path, read_selected, after_open=after_open)
+        dialog.deleteLater()
+
+    def open_pdb_archive(self):
+        from orcaview.gui.pdb_archive_dialog import PdbArchiveDialog
+
+        if not self.open_file_action.isEnabled():
+            return
+        dialog = PdbArchiveDialog(self)
+        if dialog.exec() and dialog.open_path is not None:
+            self._start_read(dialog.open_path, open_archive_coordinates, dialog.open_source,
+                             after_open=lambda: self.workspace_tabs.setCurrentWidget(self.design_panel))
         dialog.deleteLater()
 
     def _show_native_result(self, path, session, *, show_input=False, mark_dirty=True):
@@ -223,6 +254,9 @@ class FileImportActions:
         after_open = self._after_open
         show_input = self._read_show_input
         self._reset_reader()
+        if isinstance(result, PreparedRDKit):
+            self._select_rdkit_record(path, result, after_open)
+            return
         if isinstance(result, PreparedMolden):
             path = result.destination
             try:
@@ -262,6 +296,9 @@ class FileImportActions:
             elif result.orbital_error:
                 message = tr("Geometry loaded. Molecular orbitals could not be read: {reason}",
                              reason=diagnostic_text(result.orbital_error))
+            elif result.record.optimization_method:
+                message = tr("Optimized the 3D geometry of {path.name} with Open Babel ({method}).",
+                             path=path, method=result.record.optimization_method)
             elif result.record.generated_3d:
                 message = tr("Generated a 3D conformer for {path.name} with Open Babel.", path=path)
             elif result.record.removed_periodicity:

@@ -9,7 +9,8 @@ from orcaview.application.project import migrate_project, save_project
 from orcaview.application.session import Session
 from orcaview.cli_execution import run_attempt, show_attempts
 from orcaview.cli_calculation import calculation_flags, configure
-from orcaview.cli_io import check_output, load_session, read_echoed_input, write_bytes, write_text
+from orcaview.cli_import_options import add_rdkit_options, rdkit_options
+from orcaview.cli_io import check_output, check_project_output, load_session, read_echoed_input, write_bytes, write_text
 from orcaview.gui.result_import import active_log_job
 from orcaview.core.models import Atom, Molecule
 from orcaview.io.xyz import write_xyz
@@ -62,6 +63,7 @@ def register(parser_for):
     attempts.add_argument("--artifacts", action="store_true", help="Include relative file names and byte sizes")
     attempts.set_defaults(handler=show_attempts)
     for command in (preview, project, run):
+        add_rdkit_options(command)
         select = command.add_mutually_exclusive_group()
         select.add_argument("--frame", type=int, help="Use a one-based XYZ trajectory or results frame for a new task")
         select.add_argument("--log-job", help="Continue an ORCA output job by its number or recorded label")
@@ -87,8 +89,9 @@ def _job_session(args):
 
 
 def _base_session(args):
-    if not args.input and (args.frame is not None or args.log_job is not None):
-        raise ValueError("Select an input source when choosing a frame or log job.")
+    options = rdkit_options(args)
+    if not args.input and (args.frame is not None or args.log_job is not None or options):
+        raise ValueError("Select an input source when choosing a frame, log job or RDKit option.")
     if getattr(args, "demo", None) == "m6":
         from orcaview.gui.result_demo import build_result_demo
         session, _ = build_result_demo()
@@ -97,7 +100,7 @@ def _base_session(args):
         from orcaview.gui.foundation_demo import build_foundation_demo
         return build_foundation_demo()
     if args.input:
-        return load_session(args.input, finite=args.finite, frame=args.frame, log_job=args.log_job)
+        return load_session(args.input, finite=args.finite, frame=args.frame, log_job=args.log_job, **options)
     if getattr(args, "new", "water") == "water":
         return Session()
     atoms = (Atom("C", 0., 0., 0.),) if args.new == "carbon" else ()
@@ -129,9 +132,7 @@ def _native_settings(session, args):
 
 def _project(args):
     format_name = args.format or ("xyz" if args.output.suffix.lower() == ".xyz" else "project")
-    if not (args.frame is None and args.input and args.input.suffix.lower() == ".json" and format_name == "project"
-            and args.input.resolve() == args.output.resolve()):
-        check_output(args.input, args.output)
+    check_project_output(args.input, args.output, allow_in_place=args.frame is None and format_name == "project")
     session = _job_session(args)
     spec, charge, multiplicity = configure(session, args)
     if (session.calculation, session.molecule.charge, session.molecule.multiplicity) != (spec, charge, multiplicity):

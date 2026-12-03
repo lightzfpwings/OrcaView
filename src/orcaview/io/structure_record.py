@@ -35,6 +35,7 @@ class StructureRecord:
     # In molecule order: backbone, polymer side atom, or other component.
     polymer_roles: str = ""
     backbone_links: Optional[Tuple[Tuple[int, int], ...]] = None
+    optimization_method: str = ""
 
     def __post_init__(self):
         validate_polymer_roles(self.polymer_roles, len(self.molecule.atoms))

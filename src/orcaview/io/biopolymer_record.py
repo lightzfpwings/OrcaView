@@ -5,7 +5,6 @@ import gzip
 from http.client import IncompleteRead
 from io import BytesIO
 import math
-import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
@@ -14,18 +13,13 @@ from zlib import error as DecompressionError
 from orcaview.application.update_tls import tls_context
 from orcaview.core.elements import ATOMIC_NUMBERS
 from orcaview.core.models import Atom, Bond, Molecule
+from orcaview.io.pdb_archive import normalize_accession
 from orcaview.io.structure_record import StructureRecord, polymer_atom_role
 
 
-_PDB_ID = re.compile(r"(?:[1-9][a-z0-9]{3}|pdb_[a-z0-9]{8})", re.I | re.ASCII)
 _MAX_XML = 64 * 1024 * 1024
 _ORDERS = {"sing": 1, "doub": 2, "trip": 3, "arom": 2, "delo": 2}
 _CATEGORIES = {"entry", "atom_site", "entity_poly", "chem_comp", "chem_comp_bond", "struct_conn"}
-
-
-def _entry_key(identifier):
-    key = identifier.upper()
-    return key[8:] if key.startswith("PDB_0000") else key
 
 
 def _rows(xml):
@@ -90,7 +84,7 @@ def _read_record(xml, kind, identifier):
             if atom_model == model and row.get("label_seq_id") and float(row.get("occupancy", 1)) > 0:
                 key = (row["label_entity_id"], row["label_asym_id"], int(row["label_seq_id"]))
                 residues[key].append(row)
-    if entry is None or _entry_key(entry) != _entry_key(identifier):
+    if entry is None or normalize_accession(entry) != normalize_accession(identifier):
         raise ValueError("The coordinate file does not match the requested PDB entry.")
 
     atoms, bonds, addresses, chosen = [], {}, {}, {}
@@ -170,8 +164,7 @@ def load_pdb_record(kind, identifier):
     if kind not in ("protein", "dna"):
         raise ValueError("Choose protein or DNA.")
     identifier = identifier.strip()
-    if not _PDB_ID.fullmatch(identifier):
-        raise ValueError("Enter a four-character PDB ID or an extended pdb_ identifier.")
+    normalize_accession(identifier)
     request = Request(f"https://files.rcsb.org/download/{identifier.lower()}.xml.gz",
                       headers={"User-Agent": "OrcaView"})
     for attempt in range(2):

@@ -2,7 +2,7 @@
 
 [简体中文](CLI.md) · [Desktop manual](MANUAL.en.md) · [CLI coverage](CLI_COVERAGE.md)
 
-This reference applies to OrcaView 0.1.0a98.
+This reference applies to OrcaView 0.1.0a99.
 
 ## Start OrcaView from a terminal
 
@@ -30,6 +30,7 @@ The source install provides the parser and data workflow with `python -m pip ins
 | `native-input [INPUT] [-o FILE]` | Read or write an independent ORCA input verbatim, or recover an echoed deck with `--from-log`. |
 | `run INPUT --orca FILE --workdir DIR` | Freeze and run structured or native input. Add `--timeout SECONDS` to set a time limit. |
 | `attempts DIR` | Inspect persisted attempts, select `--id ID`, list `--artifacts`, or request `--cancel ID`. |
+| `pdb search\|info\|download` | Search the public RCSB archive, inspect metadata and save deposited PDB or PDBx/mmCIF coordinates. |
 | `design [INPUT]` | Inspect or edit a geometry using `--apply JSON` or `--script FILE`, then optionally save with `-o PROJECT`. |
 | `fragment export\|import` | Move one bonded component between structures using a fragment JSON file or a pipe. |
 | `inspect OUTPUT` | Print a single-job ORCA summary. For the full compound report use `results`. |
@@ -82,6 +83,22 @@ For longer edits, provide an array of operations in `--script FILE`, or send it 
 `render` supports `3d`, `2d`, `ribbon` and `cartoon`. Use `--view-along x|y|z`, repeated `--rotate AXIS:DEGREES`, `--zoom` and `--pan X Y` to set a reproducible camera. An output filename chooses PNG, JPEG, BMP or PDF. `--width`, `--height`, `--scale`, `--canvas-width` and `--canvas-height` control the export size. Use `--transparent` with PNG or PDF. For the standalone structure's saved geometry, use `--snapshot`, `--frame` or `--log-job` as appropriate.
 
 Launch an interactive view with `gui INPUT --workspace design` or capture it with `gui INPUT --workspace design --screenshot design.png`. The left polymer view can be set by `--polymer-style`, `--left-zoom` and `--left-pan`. It uses the right pane's orientation and a separate framing. Dragging, picking, playing a trajectory and using dialogs are desktop interactions. In batch jobs use frame numbers, atom IDs, camera options and file exports. [Coverage by desktop workflow](CLI_COVERAGE.md)
+
+## Open RDKit files and retrieve public structures
+
+```sh
+orcaview project molecule.rdkit --rdkit-record 2 --no-optimize-3d -o original.oview.json
+orcaview project molecule.rdkit --rdkit-record 2 --optimize-3d -o optimized.oview.json
+orcaview pdb search "DNA dodecamer" --dna --limit 6
+orcaview pdb info 1BNA
+orcaview pdb download 1BNA --dna --format mmcif -o 1bna.mmcif
+```
+
+Use an RDKit JSON or CommonChem exchange file. A plain JSON filename is accepted when its content contains the format header. Omitting `--rdkit-record` selects molecule 1 in batch commands. A supplied conformer is used by default. `--optimize-3d` applies Open Babel to suitable structures and records the force field in the project. These flags also work with `preview`, `run`, `design`, `render` and `gui`. The standalone batch commands do not prompt. [RDKit JSON formats](https://www.rdkit.org/docs/RDKit_Book.html#json-support)
+
+`pdb search --dna` can browse DNA entries without a keyword. Downloads preserve the archive bytes and report the path, accession, source URL and SHA-256 as JSON. `--dna` on a download requires deposited DNA in the entry. Use `--replace` to replace an existing coordinate file. A downloaded entry can contain other chains, ligands and solvent. [RCSB archive files](https://www.rcsb.org/docs/programmatic-access/file-download-services)
+
+On Windows, `settings file-associations` reports registration. Use `--register` to add OrcaView to the possible handlers and `--open-settings` to open the system settings for the final default choice.
 
 ## Inspect results and export figures
 

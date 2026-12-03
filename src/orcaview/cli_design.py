@@ -9,7 +9,8 @@ import sys
 from orcaview.application.project import save_project
 from orcaview.application.polymer_sketch import has_polymer_backbone
 from orcaview.application.session import Session
-from orcaview.cli_io import check_output, load_session
+from orcaview.cli_import_options import add_rdkit_options, rdkit_options
+from orcaview.cli_io import check_output, check_project_output, load_session
 from orcaview.core.geometry import display_bonds
 from orcaview.core.models import Atom, Molecule
 from orcaview.core.point_group import geometric_symmetry
@@ -42,6 +43,7 @@ def register(parser_for):
     parser.epilog = "Operations: " + names + ". See docs/CLI_DESIGN.md for their arguments."
     parser.add_argument("input", type=Path, nargs="?", help="Structure, result or project (default: an empty design)")
     parser.add_argument("--finite", action="store_true", help="Import a periodic input as a finite structure")
+    add_rdkit_options(parser)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--frame", type=int, help="Begin with a one-based XYZ or ORCA result frame")
     selection.add_argument("--log-job", help="Edit the geometry of a numbered or named ORCA output job")
@@ -197,11 +199,11 @@ def run_design(args):
         steps = _array(json.loads(raw), "Design script")
     else:
         steps = [json.loads(text) for text in args.apply or ()]
-    if args.input and (args.frame is not None or args.input.suffix.lower() != ".json"):
-        check_output(args.input, args.output)
-    if (args.frame is not None or args.log_job is not None) and not args.input:
-        raise ValueError("Frame and job selection require an input trajectory or ORCA result")
-    session = (load_session(args.input, finite=args.finite, frame=args.frame, log_job=args.log_job) if args.input
+    check_project_output(args.input, args.output, allow_in_place=args.frame is None)
+    options = rdkit_options(args)
+    if (args.frame is not None or args.log_job is not None or options) and not args.input:
+        raise ValueError("Frame, job and RDKit options require an input file.")
+    session = (load_session(args.input, finite=args.finite, frame=args.frame, log_job=args.log_job, **options) if args.input
                else Session(Molecule("New molecule", ())))
     editor = EditorService(session.document)
     events = []

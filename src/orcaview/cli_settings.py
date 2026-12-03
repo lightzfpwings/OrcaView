@@ -26,6 +26,12 @@ def register(parser_for):
     language.add_argument("--directory", type=Path)
     language.add_argument("--locale")
     language.set_defaults(handler=_language)
+    associations = groups.add_parser("file-associations", help="Read or register Windows file associations")
+    action = associations.add_mutually_exclusive_group()
+    action.add_argument("--register", action="store_true", help="Register this launcher for the current user")
+    action.add_argument("--open-settings", action="store_true",
+                        help="Register this launcher and open Windows Settings to choose defaults")
+    associations.set_defaults(handler=_file_associations)
 
 
 def _appearance(args):
@@ -60,4 +66,12 @@ def _language(args):
     print(json.dumps({"locale": locale if locale in packs else "en", "directory": str(directory),
                       "available": {key: pack.name for key, pack in packs.items()},
                       "invalid_files": failures}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _file_associations(args):
+    from orcaview.application.windows_associations import file_associations
+
+    report = file_associations(register=args.register, open_settings=args.open_settings)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

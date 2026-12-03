@@ -20,9 +20,15 @@ BABEL_FORMATS = {
     ".xyz": "xyz", ".extxyz": "xyz", ".sdf": "sdf", ".sd": "sdf", ".mol": "mol",
     ".mol2": "mol2", ".pdb": "pdb", ".ent": "pdb", ".smi": "smi", ".smiles": "smi",
     ".can": "smi", ".inchi": "inchi", ".cdxml": "cdxml", ".cml": "cml",
-    ".cif": "cif", ".vasp": "poscar",
+    ".cif": "cif", ".mmcif": "mmcif", ".mcif": "mmcif", ".vasp": "poscar",
     ".poscar": "poscar", ".contcar": "poscar", "poscar": "poscar", "contcar": "poscar",
 }
+
+
+def has_mmcif_header(raw):
+    """Recognize PDBx declarations and distinguish them from small-crystal CIF."""
+    return bool(re.search(rb"(?im)^[ \t]*(?:_atom_site\.cartn_x(?:\s|$)|"
+                          rb"_audit_conform\.dict_name[ \t]+['\"]?mmcif_pdbx\.dic\b)", raw))
 
 
 def _xyz_columns(properties):

@@ -22,21 +22,24 @@ The current CLI covers the main file, molecular design, calculation, result and 
 | ORCA orbital files, Molden and Cube, orbital display and decomposition · ORCA 轨道文件、Molden、Cube、轨道显示与分解 | `wavefunction convert`, `orbitals`, `composition`, `render`; `gui --workspace orbitals` | Conversion, selection, numerical contributions and figure exports are scriptable. The converter can use a supplied `orca_2mkl`. GPU fast-interaction and linked orbital/table navigation remain interactive. · 转换、选择、数值分解和出图可脚本化。可指定 `orca_2mkl`。GPU 快速交互及轨道与表的实时联动由桌面提供。 |
 | Wavefunction fields, population analysis and natural bond orbitals · 波函数场、布居分析和自然键轨道 | `wavefunction field`, `surface-esp`, `populations`, `nbo` and `render --nbo` | Scriptable scalar Cube, PLY, population and bond reports and supported isosurface figures. NumPy is required. · 可批量导出标量 Cube、PLY、布居和键分析报告及支持的等值面图。需要 NumPy。 |
 | Appearance, language packs, camera, desktop layout and version · 外观、语言包、相机、桌面布局和版本 | `settings appearance`, `settings language`, `render`, `gui --screenshot`, `gui --show-panel`, `gui --hide-panel` and `--version` | Persistent appearance/language and initial filename, workspace, panel visibility and camera are scriptable. Free docking, floating, resizing with the pointer and other session-only controls remain desktop interactions. · 外观和语言持久设置，以及文件、工作区、面板显隐和相机初始状态可脚本化。自由停靠、浮动、鼠标调节尺寸等仍为桌面交互。 |
+| RDKit JSON import and optional minimization · RDKit JSON 导入和可选优化 | `project`, `preview`, `run`, `design`, `render` or `gui` with `--rdkit-record` and `--optimize-3d` | Batch flags select the molecule and geometry mode. The desktop provides an import dialog. · 可用选项指定记录与优化方式。桌面提供导入对话框。 |
+| PDB and DNA archive search · 在线检索和下载 PDB/DNA | `pdb search --dna`, `pdb info`, `pdb download` | Search and original downloads are scriptable. A desktop dialog can save and open the result. · 检索和原文件下载可脚本化。桌面可保存并直接打开。 |
+| Windows default app registration · Windows 默认应用注册 | `settings file-associations --register` or `--open-settings` | Windows Settings confirms the default for each extension. · 各扩展名的默认应用由 Windows 设置确认。 |
 | Official update checking, package download and installation · 官方升级检查、下载及安装 | `update check`, `download`, `install`, `replace-current` and `--tag` | Scriptable with network access. The graphical prompt and relaunch controls remain desktop interfaces. · 联网可批处理。图形提示和重新打开控件使用桌面界面。 |
 
 ## Command inventory · 命令清单
 
-`orcaview --help` lists 21 top-level commands. Use `--help` on the command or leaf you intend to run. Syntax, options and examples are described in the [English CLI manual](CLI.en.md) and the [中文 CLI 手册](CLI.md).
+`orcaview --help` lists 22 top-level commands. Use `--help` on the command or leaf you intend to run. Syntax, options and examples are described in the [English CLI manual](CLI.en.md) and the [中文 CLI 手册](CLI.md).
 
-`orcaview --help` 列出 21 个顶层命令。对相应命令或末级子命令运行 `--help` 可查看参数。语法、选项及示例见上面的双语手册。
+`orcaview --help` 列出 22 个顶层命令。对相应命令或末级子命令运行 `--help` 可查看参数。语法、选项及示例见上面的双语手册。
 
 | Area · 类别 | Commands · 命令 |
 | --- | --- |
-| Files and geometry · 文件与结构 | `project`, `migrate`, `design`, `fragment export`, `fragment import` |
+| Files and geometry · 文件与结构 | `project`, `migrate`, `design`, `fragment export`, `fragment import`, `pdb search`, `pdb info`, `pdb download` |
 | Input and execution · 输入与执行 | `manual`, `methods`, `resources`, `preview`, `native-input`, `run`, `attempts` |
 | Results and images · 结果与图形 | `inspect`, `results`, `curve`, `spectrum`, `render`, `vibration` |
 | Orbitals · 轨道 | `wavefunction convert`, `orbitals`, `composition`, `render`, `field`, `surface-esp`, `populations`, `nbo` |
-| Desktop and maintenance · 桌面与维护 | `gui`, `settings appearance`, `settings language`, `update check`, `update download`, `update install`, `update replace-current` |
+| Desktop and maintenance · 桌面与维护 | `gui`, `settings appearance`, `settings language`, `settings file-associations`, `update check`, `update download`, `update install`, `update replace-current` |
 
 File and numerical workflows can be used without a display server. Images and animations use Qt offscreen, and MP4 also needs FFmpeg. The desktop distributions bundle the optional scientific and rendering dependencies. A Python source installation must provide the dependencies needed by the chosen command.
 

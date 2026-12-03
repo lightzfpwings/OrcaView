@@ -88,6 +88,9 @@ def create_actions(window):
     menu = window.menuBar().addMenu(tr("File"))
     window.open_file_action = make_action(tr("Open file…"), window.open_file, "Ctrl+O")
     menu.addAction(window.open_file_action)
+    download = make_action(tr("Download PDB or DNA…"), window.open_pdb_archive)
+    window.open_file_action.enabledChanged.connect(download.setEnabled)
+    menu.addAction(download)
     menu.addAction(make_action(tr("Open project…"), window.open_project))
     menu.addAction(make_action(tr("Save project…"), window.save_project_dialog, "Ctrl+S"))
     window.export_action = make_action(tr("Export ORCA input…"), window.export_input)
@@ -124,6 +127,12 @@ def create_actions(window):
     window.update_action.setObjectName("checkForUpdateAction")
     window.update_action.setMenuRole(QAction.MenuRole.NoRole)
     help_menu.addAction(window.update_action)
+    from orcaview.gui.windows_default_apps import available, open_default_apps
+
+    if available():
+        action = make_action(tr("Windows default apps…"), lambda: open_default_apps(window))
+        action.setObjectName("windowsDefaultAppsAction")
+        help_menu.addAction(action)
     help_menu.addAction(make_action(tr("About OrcaView"), lambda: QMessageBox.information(
         window, "OrcaView", tr("OrcaView {}\nORCA desktop pre- and postprocessor\n\nSupports XYZ, input templates, calculation logs and spectra.", __version__))))
 

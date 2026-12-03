@@ -93,10 +93,39 @@ def _check_vibration_default(run, work, log):
     assert images[0] == images[1] and images[0] != images[2]
 
 
+def _check_rdkit_import(run, work):
+    fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/rdkit_collection.rdkit"
+    original = fixture.read_bytes()
+    source = work / "RDKit 样品.json"
+    source.write_bytes(original)
+
+    def snapshot(name, *options):
+        output = work / (name + ".oview.json")
+        run("project", source, "-o", output, *options)
+        saved, = json.loads(output.read_bytes())["document"]["snapshots"]
+        assert saved["provenance"]["parents"][0]["format"] == "rdkit-json"
+        return saved
+
+    chosen = snapshot("rdkit-preserved", "--rdkit-record", 2, "--no-optimize-3d")["molecule"]
+    expected = json.loads(original)["molecules"][1]["conformers"][1]["coords"]
+    assert chosen["name"] == "Methanol conformers"
+    assert [[atom[key] for key in ("x", "y", "z")] for atom in chosen["atoms"]] == expected
+
+    optimized = snapshot("rdkit-optimized", "--optimize-3d")
+    molecule = optimized["molecule"]
+    method = dict(optimized["provenance"]["parameters"])["geometry_optimization"]
+    assert molecule["name"] == "Cyclohexane drawing" and len(molecule["bonds"]) == 6
+    assert method in ("Open Babel MMFF94", "Open Babel UFF")
+    assert max(abs(atom["z"]) for atom in molecule["atoms"]) > .1
+    assert source.read_bytes() == original
+
+
 def _checks(run, work, examples, version, engine):
     assert run("--version").decode().strip() == version
     help_text = run("--help").decode()
-    assert all(command in help_text for command in ("project", "run", "results", "wavefunction", "render"))
+    assert all(command in help_text for command in ("project", "run", "results", "wavefunction", "render", "pdb"))
+    assert b"--dna" in run("pdb", "search", "--help")
+    assert b"mmcif" in run("pdb", "download", "--help")
     # Exercise real redirected stdin/stdout with both UTF-8 and Windows newlines.
     deck = "\ufeff# 三平台\r\n! B3LYP def2-SVP SP\r\n".encode()
     assert run("native-input", "-", input_bytes=deck) == deck
@@ -147,8 +176,13 @@ def _checks(run, work, examples, version, engine):
         assert all(data.startswith(b"\x89PNG\r\n\x1a\n") for data in images) and images[0] != images[1]
     _check_orbital_conversion(run, work)
     _check_vibration_default(run, work, log)
+    _check_rdkit_import(run, work)
+    fixtures = Path(__file__).resolve().parents[1] / "tests/fixtures"
+    for filename, error in (("pdb_two_models.mmcif", "Select a single structure record"),
+                            ("pdb_alternate_locations.mmcif", "Select a single alternate conformation")):
+        assert not run("results", fixtures / filename, error=error)
     print("Verified packaged CLI: streams, frames, ORCA launcher, spectra, orbital conversion, "
-          "vibration group selection and biomolecular views.",
+          "vibration group selection, RDKit import and biomolecular views.",
           flush=True)
 
 
@@ -175,11 +209,12 @@ def check(assets, version):
             for name in ("PYTHONHOME", "PYTHONPATH"):
                 env.pop(name, None)
 
-            def run(*args, input_bytes=None):
+            def run(*args, input_bytes=None, error=None):
                 command = [str(launcher), *map(str, args)]
                 result = subprocess.run(command, input=input_bytes, capture_output=True, cwd=work, env=env,
                                         timeout=180)
-                if result.returncode:
+                expected_code = 0 if error is None else 2
+                if result.returncode != expected_code or (error is not None and error.encode() not in result.stderr):
                     raise RuntimeError(f"Command {command[1:]} returned {result.returncode}\n"
                                        + result.stdout.decode("utf-8", errors="replace")
                                        + result.stderr.decode("utf-8", errors="replace"))

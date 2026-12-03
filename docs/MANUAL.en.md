@@ -2,7 +2,7 @@
 
 [简体中文](MANUAL.zh-CN.md) · [English command-line manual](CLI.en.md) · [Documentation index](README.md)
 
-OrcaView connects molecular design, ORCA input preparation and analysis of calculation outputs. The instructions apply to OrcaView 0.1.0a98 and the ORCA 6.1.1 method catalog. You can design, prepare input and read existing results without an ORCA installation. Install ORCA separately to run calculations.
+OrcaView connects molecular design, ORCA input preparation and analysis of calculation outputs. The instructions apply to OrcaView 0.1.0a99 and the ORCA 6.1.1 method catalog. You can design, prepare input and read existing results without an ORCA installation. Install ORCA separately to run calculations.
 
 ## Install and launch
 
@@ -15,6 +15,10 @@ Download the package for your platform and `SHA256UMS.txt` from the same release
 | Linux x86-64 | Extract the tar.gz into a dedicated folder and run `./OrcaView` from that folder on a graphical desktop. Qt requires glibc 2.28 or newer and the system graphics and desktop libraries. | `sha256sum /path/to/package.tar.gz`. |
 
 The desktop packages bundle Python, Qt, Open Babel, FFmpeg and the examples. On Debian or Ubuntu, a missing Qt desktop plugin dependency may require `libxcb-cursor0`, `libxkbcommon-x11-0`, `libegl1` or `libgl1`. For SSH, servers and batch jobs, start with the [command-line manual](CLI.en.md). Source installs support Python 3.9 or later for the core and use `python -m pip install -e ".[gui]"` in a virtual environment for the graphical dependencies. [Build and runtime details](../packaging/desktop/README.md)
+
+### Windows default apps
+
+Extract OrcaView to the permanent folder you want to keep. In OrcaView choose **Help → Windows default apps…** to register the portable executable for the current user. In Windows Settings choose OrcaView for `.xyz` and the other offered extensions you want to open by default. If you move the executable, repeat registration from the new location. [Microsoft's Default apps guide](https://support.microsoft.com/windows/change-default-apps-in-windows-e5d82cad-17d1-c53b-3505-f10a32e1894d)
 
 ## First project
 
@@ -32,12 +36,20 @@ Use `Ctrl+O` and `Ctrl+S` on Windows and Linux, or `⌘O` and `⌘S` on macOS, f
 | `.oview.json` | **File → Open project…** restores the project and recorded revisions. Keep the referenced outputs and wavefunction files with an archived project for later inspection. |
 | XYZ and extended XYZ | **Open file…** recognizes content as well as conventional names. A single frame opens in **Result**. A valid sequence of frames opens the trajectory viewer in **Result** even under a different filename. |
 | MOL, SDF, MOL2, PDB, SMILES and InChI | **Open file…** extracts structure. Open Babel handles the formats that need it. A 2D input can generate a 3D starting conformer. Typical structure imports of these formats open in **Input**, with **Design** available for editing. |
+| RDKit JSON and CommonChem | Open the exported structure. Select a molecule record and choose whether to optimize its 3D geometry with Open Babel. |
+| PDBx/mmCIF | Open deposited macromolecular coordinates, including `.cif` files with a PDBx header. The editor displays finite Cartesian coordinates. |
 | Quantum chemistry input and related structure files | **Open file…** can extract supported coordinates from ORCA, Gaussian, Q-Chem and NWChem inputs, Gaussian formatted checkpoints and supported orbital formats. For ORCA decks that need lossless text editing, use **File → Edit native ORCA input…**. |
 | CIF, VASP and other supported structures with a periodic cell | Confirm removal of periodicity only when you intend to analyze a finite structure. Save the finite project separately and keep the original cell data. |
 | ORCA `.out` and `.log` | **Open file…** or **Import results** opens a usable geometry and report in **Result**. **Read ORCA output summary…** can show a separate report while retaining the active project. Some logs support inspection without an importable geometry. |
 | Molden, Cube and supported ORCA orbital binaries | Opens **Orbitals** when data are available. For ORCA files, choose whether to open an existing Molden conversion or convert and open the source. |
 
 A project stores the active structure, stable atom identities, bond annotations, calculation settings, geometry revisions, an independent 2D layout when present and associated data and provenance. Keep originals, companion files and calculation outputs in the working directory. A linked Molden or Cube file is checked against its recorded content digest on reopen. Preserve a matching copy if you relocate the project. Save a new project copy before using a result frame as a starting point for a different calculation.
+
+### RDKit files and online structures
+
+OrcaView recognizes `.rdkit`, `.rdjson`, `.rdkitjson` and `.commonchem` JSON files, as well as ordinary `.json` files with an RDKit or CommonChem header. The import dialog keeps existing coordinates by default and offers Open Babel minimization. A graph-only structure can receive a 2D layout. A structure with stereochemistry needs a 3D conformer before minimization. Add the hydrogens you need in RDKit before exporting. This workflow reads the JSON interchange produced by RDKit. [RDKit JSON formats](https://www.rdkit.org/docs/RDKit_Book.html#json-support)
+
+Choose **File → Download PDB or DNA…** to enter a PDB accession or search by keyword. Select **Contains a DNA polymer** to filter for entries containing DNA. Download the original PDB or PDBx/mmCIF coordinate file and choose whether to open it in Design. Use mmCIF for entries without a legacy PDB file. The downloaded file contains the deposited entry, including other chains and ligands when present. For an archive with several structural models or alternate coordinates at the same atom site, save the whole file and export one model and conformation for opening in OrcaView. The DNA and protein builders in Design can also extract the corresponding polymer from the first deposited model or generate an idealized structure from a sequence. [RCSB PDB file services](https://www.rcsb.org/docs/programmatic-access/file-download-services)
 
 ## Design structures
 

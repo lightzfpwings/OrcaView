@@ -78,6 +78,7 @@ def _configure_trajectory(window, args, path, session, selected_result, left_opt
 
 def _configure_window(window, args, *, already_open=False):
     from orcaview.application.structure_import import OpenedTrajectory, open_file_format
+    from orcaview.cli_import_options import rdkit_options
     from orcaview.cli_io import load_session
     from orcaview.gui.result_import import LogJobChoices
 
@@ -89,24 +90,29 @@ def _configure_window(window, args, *, already_open=False):
         if workspace not in (None, "design") or args.dataset or args.snapshot:
             raise ValueError("Polymer display options require the Design workspace")
         workspace = "design"
-    if (args.frame is not None or args.log_job is not None) and not args.input:
-        raise ValueError("Frame and job selection require an input trajectory or ORCA result")
+    rdkit = rdkit_options(args)
+    if (args.frame is not None or args.log_job is not None or rdkit) and not args.input:
+        raise ValueError("Frame, job and RDKit options require an input file.")
     selected_result = args.dataset is not None or args.snapshot is not None
     if selected_result and (not args.input or args.workspace not in (None, "result")):
         raise ValueError("To select a result, open an input file in the Result workspace")
     if args.input and not already_open:
         path = Path(args.input)
         fmt = open_file_format(path.expanduser())
-        if fmt == "orca-gbw" and not args.screenshot:
+        if (fmt == "orca-gbw" or (fmt == "rdkit-json" and not rdkit and not args.frame and not args.log_job)) and not args.screenshot:
             from PySide6.QtCore import QTimer
-            QTimer.singleShot(0, lambda: window.open_gbw(path, lambda: _configure_window(window, args, already_open=True)))
+            def after_open():
+                _configure_window(window, args, already_open=True)
+
+            reader = window.open_gbw if fmt == "orca-gbw" else window.open_rdkit
+            QTimer.singleShot(0, window, lambda: reader(path, after_open=after_open))
             return
         default = None if fmt == "orca-output" else window.default_calculation
         log_for_input = fmt == "orca-output" and args.workspace == "input" and args.frame is None
         preview_xyz = fmt == "xyz" and workspace in (None, "result")
         frame = None if preview_xyz else args.frame
         session = load_session(path, finite=args.finite, calculation=default, allow_trajectory=True,
-                               log_for_input=log_for_input, frame=frame, log_job=args.log_job)
+                               log_for_input=log_for_input, frame=frame, log_job=args.log_job, **rdkit)
         if isinstance(session, OpenedTrajectory):
             _configure_trajectory(window, args, path, session, selected_result, left_options)
             return
@@ -249,6 +255,7 @@ def _design_export_view(args, document, snapshot, colors):
 
 
 def _render_structure(args):
+    from orcaview.cli_import_options import rdkit_options
     from orcaview.cli_io import load_session
     from orcaview.gui.structure_export import save_structure_image, validate_structure_size
 
@@ -257,7 +264,7 @@ def _render_structure(args):
     height = args.height * args.scale if args.canvas_height is None else args.canvas_height
     validate_structure_size(args.width, args.height, "PDF")
     validate_structure_size(width, height, fmt, scale=args.scale)
-    session = load_session(Path(args.input), finite=args.finite, frame=args.frame, log_job=args.log_job)
+    session = load_session(Path(args.input), finite=args.finite, frame=args.frame, log_job=args.log_job, **rdkit_options(args))
     snapshot = _snapshot(session.document, args.snapshot)
     population = None
     if args.population is not None:

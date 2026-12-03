@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from orcaview.appearance import MODEL_LABELS
+from orcaview.cli_import_options import add_rdkit_options
 from orcaview.results.vibration_playback import AMPLITUDE_RANGE, DEFAULT_AMPLITUDE, DEFAULT_SPEED, SPEED_RANGE
 from orcaview.cli_scene import _configure_window, _render_structure, _render_vibration
 
@@ -46,6 +47,7 @@ def _view_options(parser):
 
 def add_gui_options(gui):
     gui.add_argument("input", type=Path, nargs="?", help="Structure, project or ORCA output to open")
+    gui.add_argument("--shell-open", action="store_true", help=argparse.SUPPRESS)
     gui.add_argument("--workspace", choices=("input", "design", "result", "orbitals"))
     gui.add_argument("--screenshot", type=Path, help="Write a desktop screenshot offscreen, then exit")
     gui.add_argument("--window-size", type=int, nargs=2, metavar=("WIDTH", "HEIGHT"))
@@ -65,6 +67,7 @@ def add_gui_options(gui):
     from orcaview.cli_orbitals import add_view_options
     add_view_options(gui)
     _view_options(gui)
+    add_rdkit_options(gui)
 
 
 def register(parser_for):
@@ -98,6 +101,7 @@ def register(parser_for):
     parser.add_argument("--population-midpoint", type=float, help="Value assigned to the central color of a manual range")
     parser.add_argument("--population-digits", type=int, choices=range(9))
     _view_options(parser)
+    add_rdkit_options(parser)
     parser.set_defaults(handler=render)
 
     motion = parser_for("vibration")
@@ -199,6 +203,9 @@ def _desktop_candidate():
 
 
 def launch_gui(args):
+    shell_open = getattr(args, "shell_open", False)
+    if shell_open and (not args.input or args.screenshot):
+        raise ValueError("Shell file opening requires a path for the desktop window.")
     if args.screenshot:
         from orcaview.cli_io import check_output
         if args.input:
@@ -212,6 +219,13 @@ def launch_gui(args):
     except (subprocess.TimeoutExpired, OSError):
         return 0
     from orcaview.gui.main_window import launch
+    if shell_open:
+        from PySide6.QtCore import QTimer
+
+        def open_file(window):
+            QTimer.singleShot(0, window, lambda: window.open_file_path(args.input))
+
+        return launch(configure=open_file)
     return launch(configure=lambda window: _configure_window(window, args))
 
 

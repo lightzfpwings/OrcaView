@@ -12,6 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 
+from orcaview.io.mmcif_models import MULTIPLE_MODELS, validate_atom_sites
 from orcaview.io.structure_record import polymer_atom_role
 
 
@@ -68,10 +69,13 @@ def _single_record(text, fmt):
     elif fmt in ("smi", "inchi"):
         multiple = sum(bool(line.strip()) and not line.startswith("#") for line in text.splitlines()) > 1
     else:
-        marker = {"mol2": r"^@<TRIPOS>MOLECULE\s*$", "cif": r"^data_\S*", "pdb": r"^MODEL\s+"}[fmt]
+        marker = {"mol2": r"^@<TRIPOS>MOLECULE\s*$", "cif": r"^data_\S*", "mmcif": r"^data_\S*",
+                  "pdb": r"^MODEL\s+"}[fmt]
         multiple = len(re.findall(marker, text, re.M | re.I)) > 1
     if multiple:
-        raise ValueError("The file contains multiple molecules, models or data blocks. Select a single structure record.")
+        raise ValueError(MULTIPLE_MODELS)
+    if fmt == "mmcif":
+        validate_atom_sites(text)
 
 
 def _single_xml(text, fmt):
@@ -156,7 +160,9 @@ def _convert(raw, fmt, finite):
         raise ValueError("Open Babel did not read a valid molecular structure.")
     cell_data = mol.GetData(ob.UnitCell)
     cell = ob.toUnitCell(cell_data) if cell_data is not None else None
-    periodic = declared_cell or _is_periodic(text, fmt, cell)
+    # PDBx coordinates describe a deposited model. Preserve its Cartesian
+    # coordinates and bonds without expanding or wrapping its crystal lattice.
+    periodic = fmt != "mmcif" and (declared_cell or _is_periodic(text, fmt, cell))
     if periodic and not finite:
         return {"periodic": True}
     if periodic and fmt == "cif":
@@ -185,8 +191,8 @@ def _convert(raw, fmt, finite):
 
     payload = _molecule_payload(mol, ob, explicit_graph=explicit_graph, generated=generated,
                                 periodic=periodic)
-    if fmt == "pdb":
-        payload["polymer_roles"], payload["backbone_links"] = _pdb_polymer_atoms(mol, ob, text)
+    if fmt in ("pdb", "mmcif"):
+        payload["polymer_roles"], payload["backbone_links"] = _pdb_polymer_atoms(mol, ob, text if fmt == "pdb" else "")
     return payload
 
 
@@ -337,7 +343,7 @@ def main(args=None):
                 result = optimize_worker(json.load(sys.stdin.buffer), args[0])
             elif args in (["sequence", "protein"], ["sequence", "dna"]):
                 result = _sequence_worker(args[1], sys.stdin.buffer.read().decode("ascii"))
-            elif args and args[0] in ("sdf", "mol", "mol2", "pdb", "smi", "inchi", "cif", "cdxml", "cml"):
+            elif args and args[0] in ("sdf", "mol", "mol2", "pdb", "smi", "inchi", "cif", "mmcif", "cdxml", "cml"):
                 result = _convert(sys.stdin.buffer.read(), args[0], "--finite" in args[1:])
             else:
                 raise ValueError("Unknown Open Babel input format")
