@@ -41,7 +41,9 @@ def principal_frame(direction):
 
 
 def in_frame(rows, x, y, z):
-    return tuple(a * x + b * y + c * z for a, b, c in rows)
+    right, up, depth = rows
+    point = (x, y, z)
+    return dot(right, point), dot(up, point), dot(depth, point)
 
 
 def orbit(x, y, z, yaw, pitch):
@@ -67,12 +69,14 @@ def _visibility_pairs(atoms, bonds, points):
         pair_indices = combinations(indices, 2)
     pairs = []
     for i, j in pair_indices:
-        delta = tuple(a - b for a, b in zip(points[i], points[j]))
-        length2 = dot(delta, delta)
+        x, y, z = points[i]
+        other_x, other_y, other_z = points[j]
+        dx, dy, dz = x - other_x, y - other_y, z - other_z
+        length2 = dx * dx + dy * dy + dz * dz
         if length2 > 1e-20:
             heavy = atoms[i].element != "H" and atoms[j].element != "H"
             clearance2 = min(length2, .95**2 if heavy else .72**2)
-            pairs.append((*delta, length2, clearance2, 2. if heavy else 1.))
+            pairs.append((dx, dy, dz, length2, clearance2, 2. if heavy else 1.))
     return pairs
 
 
@@ -82,9 +86,11 @@ def _overlap_cost(pairs, direction):
     cost = 0.
     for dx, dy, dz, length2, clearance2, weight in pairs:
         depth = dx * nx + dy * ny + dz * nz
-        projected2 = max(0., length2 - depth * depth)
-        if projected2 < clearance2:
-            cost += weight * (1. - projected2 / clearance2)**2
+        projected2 = length2 - depth * depth
+        if projected2 >= clearance2:
+            continue
+        # Keep the squared distance nonnegative after floating-point roundoff.
+        cost += weight * (1. - max(0., projected2) / clearance2)**2
     return cost
 
 

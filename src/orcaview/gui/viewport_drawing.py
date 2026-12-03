@@ -2,7 +2,7 @@
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QRadialGradient, QRegion
 
 from orcaview.appearance import MODEL_LABELS
@@ -17,6 +17,7 @@ _STICK = QColor("#829093")
 _MUTED = QColor("#70635F")
 _FALLBACK_ATOM = QColor("#aa88bb")
 STICK_RADIUS = 0.13
+_MOTION_PREVIEW_ATOMS = 256
 
 
 class ViewportDrawing:
@@ -51,7 +52,12 @@ class ViewportDrawing:
             radius = max(.5, .85 * self.appearance.bond_scale)
         return radius if bond.order == 1 else max(.6, radius * .52)
 
-    def _draw_molecule(self, painter, scale, projected, selection_labels=(), hover=()):
+    def _supports_motion_preview(self):
+        return (self.molecule is not None and len(self.molecule.atoms) >= _MOTION_PREVIEW_ATOMS
+                and self.appearance.model in ("ball-and-stick", "space-filling")
+                and self.population_map is None and not self.labels)
+
+    def _draw_molecule(self, painter, scale, projected, selection_labels=(), hover=(), *, preview=False):
         atoms = self.molecule.atoms
         population = self.population_map
         colored = population is not None and population.style.color_atoms
@@ -62,10 +68,14 @@ class ViewportDrawing:
         if model != "space-filling":
             points = [QPointF(x, y) for x, y, z, radius in projected]
             draw_as_ball_and_stick = model == "ball-and-stick"
+            ordinary_lines = {}
             for bond in self.visual_bonds:
                 stick = self._stick_half_width(bond, scale)
                 start, end = points[bond.a], points[bond.b]
                 highlighted = hover == (bond.a, bond.b)
+                if preview and not highlighted and bond.order == 1 and bond.style == "plain":
+                    ordinary_lines.setdefault(stick, []).append(QLineF(start, end))
+                    continue
                 if numeric_labels or highlighted:
                     span = end - start
                     length = math.hypot(span.x(), span.y())
@@ -88,8 +98,14 @@ class ViewportDrawing:
                           end_ink=None if draw_as_ball_and_stick else colors[bond.b],
                           clearance=(projected[bond.a][3] + 1, projected[bond.b][3] + 1),
                           interior=ring_center(self._aromatic_paths.get(bond), points))
+            for stick, lines in ordinary_lines.items():
+                painter.setPen(QPen(_STICK, 2 * stick, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                painter.drawLines(lines)
+        width, height = self.width(), self.height()
         for index in sorted(range(len(atoms)), key=lambda i: projected[i][2]):
             x, y, z, size = projected[index]
+            if preview and not (-size - 9 <= x <= width + size + 9 and -size - 9 <= y <= height + size + 9):
+                continue
             color = colors[index]
             if hover == (index,):
                 outer = size + 8
@@ -100,7 +116,7 @@ class ViewportDrawing:
                 painter.setBrush(halo)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.drawEllipse(QPointF(x, y), outer, outer)
-            if model in ("stick", "wireframe"):
+            if preview or model in ("stick", "wireframe"):
                 painter.setBrush(color)
                 painter.setPen(QPen(_MUTED, .7) if colored and color.lightness() > 215 else Qt.PenStyle.NoPen)
             else:
@@ -147,7 +163,10 @@ class ViewportDrawing:
                     self._projected[i] = (x + delta.x(), y + delta.y(), z, radius)
         numeric_labels = self.population_map is not None and self.population_map.style.labels
         selection_labels = set(self.selected) if self.labels or numeric_labels else ()
-        self._draw_molecule(painter, scale, self._projected, selection_labels, self._refresh_hover())
+        moving = self._zoom_preview.isActive() or (
+            self._dragged and not self._box_select and self._fragment_rows is None)
+        self._draw_molecule(painter, scale, self._projected, selection_labels, self._refresh_hover(),
+                            preview=moving and self._supports_motion_preview())
         # Table selection may address an atom behind another in this projection.
         if self.selected:
             painter.setBrush(Qt.BrushStyle.NoBrush)

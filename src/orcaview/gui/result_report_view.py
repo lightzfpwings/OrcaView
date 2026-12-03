@@ -9,8 +9,9 @@ from orcaview.gui.neb_dialog import NebDialog
 from orcaview.gui.normal_mode_dialog import NormalModeDialog
 from orcaview.gui.optimization_curve import OptimizationCurveDialog
 from orcaview.gui.result_display import (
-    display_file_name, geometry_name, log_filename, log_overview_status, log_property_series,
-    log_reference_snapshot, dataset_name, matched_energy_lines, report_text, source_file_details,
+    dataset_grid_names, display_file_name, geometry_name, log_filename, log_overview_status, log_property_series,
+    log_reference_snapshot, matched_energy_lines, property_context_qualifiers, property_names, qualify_result_names,
+    report_text, source_file_details,
 )
 from orcaview.i18n import tr
 from orcaview.results.optimization import optimization_runs
@@ -173,25 +174,21 @@ class ResultReportView:
         self._series_items = []
         self._merged_series = {}
         self._dataset_items = {}
+        filename = log_filename(report) if report is not None else ""
         energies = matched_energy_lines(datasets, report.source) if report is not None else {}
-        contexts = {}
-        for series in self._series:
-            prop = series[0]
-            contexts.setdefault((prop.label, prop.unit), set()).add(prop.context)
+        qualifiers = property_context_qualifiers(self._series)
         with QSignalBlocker(self.datasets), QSignalBlocker(self.spectra):
             self.datasets.setRowCount(0)
             self.spectra.clear()
             for index, series in enumerate(self._series):
                 prop = series[0]
-                tooltip = "\n".join(filter(None, (f"{tr(prop.group)} · {report_text(prop.label)}  {prop.value} {prop.unit}",
-                                                  report_text(prop.context), log_filename(report) + " · " + tr("Line {value}", value=prop.line))))
-                name = report_text(prop.label)
-                alternatives = contexts[(prop.label, prop.unit)] - {prop.context}
-                if alternatives and prop.context:
-                    qualifiers = [part for part in prop.context.split(" · ")
-                                  if any(part not in other.split(" · ") for other in alternatives)]
-                    name = tr("{label} ({suffix})", label=name, suffix=report_text(" · ".join(qualifiers) or prop.context))
-                item = self.datasets.add_result(name, f"{prop.value} {prop.unit}".rstrip(), tooltip=tooltip)
+                names = property_names(prop.label)
+                value = f"{prop.value} {prop.unit}".rstrip()
+                location = filename + " · " + tr("Line {value}", value=prop.line)
+                tooltip = "\n".join(filter(None, (f"{tr(prop.group)} · {names[0]}  {value}",
+                                                  report_text(prop.context), location)))
+                name, short_name = qualify_result_names(names, qualifiers.get((prop.label, prop.unit, prop.context)))
+                item = self.datasets.add_result(name, value, short_name=short_name, tooltip=tooltip)
                 self._series_items.append(item)
                 energy = energies.get(prop.line)
                 if energy is not None:
@@ -207,10 +204,8 @@ class ResultReportView:
                         and data.values is None and data.missing_reason
                         and data.provenance.kind == "orca-native-import"):
                     continue
-                name = dataset_name(data)
                 context = dict(data.provenance.parameters).get("population_series", "")
-                if context:
-                    name = tr("{label} ({suffix})", label=name, suffix=report_text(context))
+                name, short_name = qualify_result_names(dataset_grid_names(data), report_text(context) if context else "")
                 if data.array_ref is not None:
                     value = tr("Not loaded")
                 elif data.values is None or all(v is None for v in data.values):
@@ -225,13 +220,14 @@ class ResultReportView:
                     value += tr(" (some values missing)")
                 tooltip = "\n".join(filter(None, (f"{name}  {value}", tr("Unit  {unit}", unit=data.unit) if data.shape else "",
                                                   data.missing_reason, geometry_name(data.geometry))))
-                item = self.datasets.add_result(name, value, tooltip=tooltip)
+                item = self.datasets.add_result(name, value, short_name=short_name, tooltip=tooltip)
                 item.setData(Qt.ItemDataRole.UserRole, data.dataset_id)
                 self._dataset_items[data.dataset_id] = item
             for index, spectrum in enumerate(spectra):
-                item = QTreeWidgetItem(self.spectra, [report_text(spectrum.title)])
+                title = report_text(spectrum.title)
+                item = QTreeWidgetItem(self.spectra, [title])
                 item.setData(0, Qt.ItemDataRole.UserRole, index)
-                item.setToolTip(0, f"{report_text(spectrum.title)}\n{log_filename(report)} · " + tr("Line {value}", value=spectrum.source_line))
+                item.setToolTip(0, f"{title}\n{filename} · " + tr("Line {value}", value=spectrum.source_line))
             self.datasets.horizontalHeader().setVisible(self.datasets.rowCount() > 0)
 
     def _show_empty_report(self):

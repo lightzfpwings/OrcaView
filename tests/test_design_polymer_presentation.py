@@ -1,6 +1,7 @@
 """Protein and DNA presentation through the visible Design controls."""
 
 from importlib.util import find_spec
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,10 +16,11 @@ from orcaview.core.models import Atom, Bond, CalculationSpec, Molecule
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PySide6.QtCore import QPoint, QPointF, QThreadPool, Qt
-    from PySide6.QtGui import QWheelEvent
-    from PySide6.QtTest import QTest
+    from PySide6.QtGui import QColor, QImage, QPainter, QWheelEvent
+    from PySide6.QtTest import QSignalSpy, QTest
     from PySide6.QtWidgets import QApplication, QPushButton
     from orcaview.gui.design_panel import DesignPanel
+    from orcaview.gui.polymer_view import PolymerView
 except ModuleNotFoundError as exc:
     if not exc.name.startswith("PySide6"):
         raise
@@ -145,6 +147,34 @@ class DesignPolymerPresentationTests(unittest.TestCase):
         self.assertEqual(right.zoom, 1.)
         self.panel.findChild(QPushButton, "designFit").click()
         self.assertEqual([left.atom_position(i) for i in (0, 6)], positions)
+
+    def test_backbone_cache_and_interactive_detail_keep_exports_independent(self):
+        view = PolymerView()
+        self.addCleanup(view.close)
+        view.resize(480, 420)
+        atoms = tuple(Atom("C", math.cos(i * .23) * 13, math.sin(i * .23) * 13, i * .35)
+                      for i in range(110))
+        view.set_structure(Molecule("Trace", atoms, bonds_explicit=True), "B" * len(atoms),
+                           (tuple(range(len(atoms))),), {0: QColor("teal")}, (),
+                           view.orientation, fit=True)
+        with patch.object(view, "_paint_scene", wraps=view._paint_scene) as paint:
+            original = view.grab().toImage()
+            view.selected = [0]
+            self.assertNotEqual(view.grab().toImage(), original)
+            self.assertEqual(paint.call_count, 1)
+
+            detail_ready = QSignalSpy(view._detail_timer.timeout)
+            view.set_orientation(((1., 0., 0.), (0., 0., -1.), (0., 1., 0.)))
+            preview = view.grab().toImage()
+            self.assertTrue(paint.call_args.kwargs["simplified"])
+            export = QImage(view.size(), QImage.Format.Format_ARGB32_Premultiplied)
+            with QPainter(export) as painter:
+                view.paint_structure(painter)
+            self.assertFalse(paint.call_args.kwargs.get("simplified", False))
+
+            self.assertTrue(detail_ready.wait(1000))
+            self.assertNotEqual(view.grab().toImage(), preview)
+            self.assertFalse(paint.call_args.kwargs["simplified"])
 
     def test_only_right_optimization_can_start_until_an_ordinary_molecule_is_loaded(self):
         panel = self.panel

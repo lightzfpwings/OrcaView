@@ -11,6 +11,19 @@ from orcaview.orca.log_properties import property_series_key
 # The M5 handwritten ORCA fixture carries ordinary parser provenance. Match the
 # artifact bytes pinned in examples/m5_orca/manifest.json, even after a rename.
 _M5_FIXTURE_SHA256 = "b6df1c4779938d9d33c35d593c364e84ca1da2d2f94d93e912557840d3690e66"
+_SHORT_RESULT_NAMES = {
+    "Final single-point energy": "E(SP)", "Single-point energy": "E(SP)",
+    "Total SCF energy": "E(SCF)", "Total coupled-cluster energy": "E(CC)",
+    "Coupled-cluster correlation energy": "E(corr, CC)", "Dispersion model": "E(disp)",
+    "Gibbs free energy G": "G", "Enthalpy H": "H", "Internal energy U": "U",
+    "Zero-point vibrational energy ZPE": "ZPE", "Entropy term T·S": "T·S",
+    "Gibbs energy correction G−E(el)": "G−E(el)",
+    "Dipole magnitude": "|μ|", "Isotropic static polarizability": "α(iso)",
+    "HOMO–LUMO gap": "ΔE(H–L)", "CPCM dielectric energy": "E(CPCM)", "SMD nonelectrostatic CDS term": "G(CDS)",
+    **{f"Dipole moment {axis}": f"μ({axis.lower()})" for axis in "XYZ"},
+    **{f"Static polarizability α{a}{b}": f"α({a.lower()}{b.lower()})" for a in "XYZ" for b in "XYZ"},
+    **{f"Rotational constant {axis}": axis for axis in "ABC"},
+}
 
 
 def log_filename(report):
@@ -39,6 +52,21 @@ def report_text(source):
         detail = tr(", ").join(tr(part) for part in qualifiers.split(", "))
         return tr("{label} ({suffix})", label=tr(name), suffix=detail)
     return source
+
+
+def property_names(label):
+    """Return the localized name and its optional scientific abbreviation."""
+    short = _SHORT_RESULT_NAMES.get(label)
+    if short is None and (match := re.fullmatch(r"((?:RI-|DLPNO-|SCS-)?MP2) correlation energy", label)):
+        short = f"E(corr, {match[1]})"
+    return report_text(label), short or ""
+
+
+def qualify_result_names(names, qualifier):
+    """Apply the same localized context to the full name and its abbreviation."""
+    if not qualifier:
+        return names
+    return tuple(tr("{label} ({suffix})", label=name, suffix=qualifier) if name else "" for name in names)
 
 
 def log_overview_status(report):
@@ -105,6 +133,25 @@ def log_property_series(report):
     return tuple(tuple(sorted(values, key=lambda p: p.line, reverse=True)) for values in groups.values())
 
 
+def property_context_qualifiers(series):
+    """Keep the distinguishing context for summary rows sharing a name and unit."""
+    contexts = {}
+    for observations in series:
+        latest = observations[0]
+        contexts.setdefault((latest.label, latest.unit), set()).add(latest.context)
+    qualifiers = {}
+    for (label, unit), variants in contexts.items():
+        if len(variants) < 2:
+            continue
+        parts = {context: context.split(" · ") for context in variants}
+        common = set.intersection(*(set(values) for values in parts.values()))
+        for context, values in parts.items():
+            if context:
+                suffix = " · ".join(value for value in values if value not in common) or context
+                qualifiers[label, unit, context] = report_text(suffix)
+    return qualifiers
+
+
 def log_reference_snapshot(snapshots, source):
     """Prefer a printed frame over the project's initially imported revision."""
     revision = None
@@ -143,14 +190,29 @@ POPULATION_NAMES = {
     "mbis-electrons": "MBIS electron population", "mbis-charge": "MBIS charge", "mbis-spin": "MBIS spin population",
     "chelpg-charge": "CHELPG charge", "atomic_charge": "Atomic charge",
 }
+_POPULATION_SYMBOLS = {"electrons": "N", "charge": "q", "spin": "spin"}
+
+
+def _dataset_label(data):
+    if data.kind == "energy":
+        return "Single-point energy" if "orca-final-single-point-energy" in data.quality else "Energy"
+    return POPULATION_NAMES.get(data.kind)
 
 
 def dataset_name(data):
-    if data.kind == "energy" and "orca-final-single-point-energy" in data.quality:
-        return tr("Single-point energy")
+    label = _dataset_label(data)
+    return tr(label) if label is not None else data.method or data.kind
+
+
+def dataset_grid_names(data):
+    label = _dataset_label(data)
+    if label is None:
+        return data.method or data.kind, ""
     if data.kind == "energy":
-        return tr("Energy")
-    return tr(POPULATION_NAMES[data.kind]) if data.kind in POPULATION_NAMES else data.method or data.kind
+        return tr(label), _SHORT_RESULT_NAMES.get(label, "E")
+    symbol = _POPULATION_SYMBOLS.get(data.kind.rsplit("-", 1)[-1])
+    method = label.partition(" ")[0]
+    return tr(label), f"{tr(method)} {tr(symbol)}" if symbol else ""
 
 
 def result_summary(data):

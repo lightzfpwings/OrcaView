@@ -212,6 +212,7 @@ class ViewportInteraction(MoleculeEditView):
         if self._box_select or self._fragment_rows is not None:
             event.accept()
             return
+        previous_zoom = self.zoom
         if self.polymer_zoom:
             zoom = polymer_wheel_zoom(self.zoom, event)
             if zoom != self.zoom:
@@ -222,4 +223,6 @@ class ViewportInteraction(MoleculeEditView):
                 _, self._projected = self._project_atoms()
         else:
             self.zoom = min(4.0, max(0.3, self.zoom * (1.12 if event.angleDelta().y() > 0 else 1 / 1.12)))
+        if self.zoom != previous_zoom and self._supports_motion_preview():
+            self._zoom_preview.start()
         self.update()

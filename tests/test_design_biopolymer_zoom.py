@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest.mock import patch
 
 from orcaview.application.document import MoleculeDocument
 from orcaview.application.session import Session
@@ -11,9 +12,11 @@ from orcaview.core.provenance import Provenance
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PySide6.QtCore import QPoint, QPointF, Qt
-    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtGui import QImage, QPainter, QWheelEvent
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QPushButton
     from orcaview.gui.design_panel import DesignPanel
+    from orcaview.gui.viewport import MoleculeViewport
 except ModuleNotFoundError as exc:
     if not exc.name.startswith("PySide6"):
         raise
@@ -95,3 +98,40 @@ class DesignBiopolymerZoomTests(unittest.TestCase):
             wheel(canvas, focus, ticks=120)
             wheel(view, focus, ticks=120)
         self.assertEqual((canvas.zoom, view.zoom), (1., 4.))
+
+    def test_large_view_simplifies_only_live_motion_and_keeps_export_detail(self):
+        atoms = tuple(Atom("C", float(i % 17), float(i // 17), float(i % 3)) for i in range(272))
+        molecule = Molecule("Large structure", atoms, bonds_explicit=True)
+        view = MoleculeViewport(design_selection=True)
+        self.addCleanup(view.close)
+        view.set_molecule(molecule, polymer_zoom=True)
+        view.show()
+        self.app.processEvents()
+        previews = []
+        draw = view._draw_molecule
+
+        def record_preview(*args, preview=False):
+            previews.append(preview)
+            draw(*args, preview=preview)
+
+        with patch.object(view, "_draw_molecule", new=record_preview):
+            start = view.rect().center()
+            end = start + QPoint(24, 16)
+            QTest.mousePress(view, Qt.MouseButton.LeftButton, pos=start)
+            QTest.mouseMove(view, end)
+            view.grab()
+            self.assertTrue(previews[-1])
+            image = QImage(view.size(), QImage.Format.Format_RGB32)
+            with QPainter(image) as painter:
+                view.paint_structure(painter)
+            self.assertFalse(previews[-1])
+            QTest.mouseRelease(view, Qt.MouseButton.LeftButton, pos=end)
+            view.grab()
+            self.assertFalse(previews[-1])
+            wheel(view, QPointF(start), ticks=120)
+            view.grab()
+            self.assertTrue(previews[-1])
+            QTest.qWait(view._zoom_preview.interval() + 30)
+            view.grab()
+            self.assertFalse(previews[-1])
+            self.assertIs(view.molecule, molecule)

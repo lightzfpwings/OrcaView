@@ -2,7 +2,7 @@
 
 import math
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 
 from orcaview.appearance import AppearanceSettings
@@ -69,6 +69,8 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         self.selected = []
         self.labels = False
         self._projected = []
+        self._zoom_preview = QTimer(self, singleShot=True, interval=120)
+        self._zoom_preview.timeout.connect(self.update)
         self.setMinimumSize(360, 300)
         self.fit(notify_orientation=False)
 
@@ -123,6 +125,7 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         self._fit_radius = max(1.2, max(self._center_distances), .75 * extent)
 
     def set_molecule(self, molecule, *, keep_view=False, keep_projection=False, polymer_zoom=False):
+        self._zoom_preview.stop()
         if self.polymer_zoom and not polymer_zoom:
             keep_view = False
         self.polymer_zoom = self.design_selection and polymer_zoom
@@ -191,6 +194,7 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
         self.selection_changed.emit([])
 
     def fit(self, *, notify_orientation=True):
+        self._zoom_preview.stop()
         self._camera = (molecular_view(self.molecule.atoms, self.bonds, frame=self._frame)
                         if self.molecule is not None else CARTESIAN_AXES)
         self.yaw = self.pitch = 0.0
@@ -268,11 +272,14 @@ class MoleculeViewport(ViewportDrawing, ViewportInteraction):
             self._pan = QPointF(screen_x - self.width() / 2 - x * scale, screen_y - self.height() / 2 + y * scale)
         origin_x = self.width() / 2 + self._pan.x()
         origin_y = self.height() / 2 + self._pan.y()
+        # Compose the local camera and drag rotation once for all atoms.
+        (xx, xy, xz), (yx, yy, yz), (zx, zy, zz) = zip(*(self.camera_transform(*axis) for axis in CARTESIAN_AXES))
         projected = []
-        for radius, point in zip(self._atom_radii, positions):
-            x, y, z = self.camera_transform(*point)
+        for radius, (x, y, z) in zip(self._atom_radii, positions):
             size = max(self._min_atom_pixels, radius * scale)
-            projected.append((origin_x + x * scale, origin_y - y * scale, z, size))
+            projected.append((origin_x + (xx*x + xy*y + xz*z) * scale,
+                              origin_y - (yx*x + yy*y + yz*z) * scale,
+                              zx*x + zy*y + zz*z, size))
         return scale, projected
 
     def _world_at(self, point):

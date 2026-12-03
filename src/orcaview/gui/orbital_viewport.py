@@ -151,8 +151,9 @@ class OrbitalViewport(MoleculeViewport):
             self._fit_radius = 1.2
         self._fit_radius = max(self._fit_radius, .86*self._surface_radius)
 
-    def _draw_molecule(self, painter, scale, projected, selection_labels=(), hover=()):
-        super()._draw_molecule(painter, scale, projected, selection_labels, hover)
+    def _draw_molecule(self, painter, scale, projected, selection_labels=(), hover=(), *, preview=False):
+        super()._draw_molecule(painter, scale, projected, selection_labels, hover,
+                               preview=preview and self.surface is None)
         if not self.surface or not self.surface.faces:
             return
         axes = tuple(self.transform(*a) for a in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))

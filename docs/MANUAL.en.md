@@ -2,7 +2,7 @@
 
 [简体中文](MANUAL.zh-CN.md) · [English command-line manual](CLI.en.md) · [Documentation index](README.md)
 
-OrcaView connects molecular design, ORCA input preparation and analysis of calculation outputs. The instructions apply to OrcaView 0.1.0a99 and 0.1.0b1, which both use the ORCA 6.1.1 method catalog. You can design, prepare input and read existing results without an ORCA installation. Install ORCA separately to run calculations.
+OrcaView connects molecular design, ORCA input preparation and analysis of calculation outputs. The instructions apply to OrcaView 0.1.0b2, which uses the ORCA 6.1.1 method catalog. You can design, prepare input and read existing results without an ORCA installation. Install ORCA separately to run calculations.
 
 ## Install and launch
 
@@ -89,6 +89,8 @@ The left pane offers **Ribbon** and **Cartoon** views. Rotation in the right pan
 ### Geometries, properties and reaction paths
 
 For a usable optimization or transition-state optimization log, the imported structure uses the latest usable optimization or final geometry. An unconverged or interrupted job can still supply a usable partial frame. Check the termination and convergence evidence. For an ordinary multi-frame XYZ, the trajectory player starts at frame 1. Drag its slider, type a frame number or click **Play** to inspect the series.
+
+The **Calculation results** grid uses short labels such as `G`, `H` and `ZPE`. Hover over a cell for three seconds to see the full name, exact value and available source details. The clipboard uses the full names.
 
 Click an item in **Calculation results** to inspect values and their source lines. The Result workspace can show geometry-bound datasets or a report from a separate log. **Optimization curve…** selects the last run initially and shows the final stationary-point evaluation separately when one exists. **IRC path…** and **NEB-TS path…** appear when their corresponding data were parsed. Keep available companion trajectories beside the original log. A point with energy alone can remain in a curve while its geometry and **Use this frame for a new task** are unavailable.
 

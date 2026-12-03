@@ -2,8 +2,8 @@
 
 import math
 
-from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication
 
 from orcaview.gui.backbone_cartoon import draw_backbone
@@ -11,6 +11,11 @@ from orcaview.gui.design_picking import MoleculeEditView, polymer_wheel_zoom
 from orcaview.gui.sketch_paint import SKETCH_PAPER
 from orcaview.gui.view_orientation import CARTESIAN_AXES, in_frame
 from orcaview.i18n import tr
+
+
+_INTERACTIVE_ROWS = 100
+_FIRST_PAINT_ROWS = 400
+_DETAIL_DELAY_MS = 120
 
 
 class PolymerView(MoleculeEditView):
@@ -27,17 +32,25 @@ class PolymerView(MoleculeEditView):
         self.style = "ribbon"
         self.orientation = CARTESIAN_AXES
         self.selected = []
+        self._detail_timer = QTimer(self)
+        self._detail_timer.setSingleShot(True)
+        self._detail_timer.setInterval(_DETAIL_DELAY_MS)
+        self._detail_timer.timeout.connect(self._invalidate_scene)
         self.clear()
         self._radius = 1.
         self.fit()
 
     def clear(self):
-        self._points = self._view_xyz = {}
+        self._points = {}
+        self._view_xyz = None
         self._strands = ()
+        self._backbone_rows = 0
         self._elements = self._ligand_bonds = self._dot_atoms = ()
         self._chain_colors = {}
         self._press = None
+        self._detail_timer.stop()
         self._track_hover(None)
+        self._invalidate_scene()
 
     def set_structure(self, molecule, roles, strands, chain_colors, ligand_bonds, orientation, *, fit):
         atoms = {i: atom for i, (atom, role) in enumerate(zip(molecule.atoms, roles)) if role != "S"}
@@ -47,25 +60,37 @@ class PolymerView(MoleculeEditView):
         self._radius = max(1., max((math.hypot(*p) for p in self._points.values()), default=0.) + .5)
         self._elements = {i: atom.element for i, atom in atoms.items()}
         self._strands, self._chain_colors, self._ligand_bonds = strands, chain_colors, ligand_bonds
+        self._backbone_rows = sum(map(len, strands))
         self._dot_atoms = sorted(atoms.keys() - {i for strand in strands for i in strand})
         self.orientation = orientation
-        self._project_orientation()
+        self._view_xyz = None
         self._press = None
+        self._detail_timer.stop()
         if fit:
             self.fit()
+        self._invalidate_scene(interacting=self._backbone_rows >= _FIRST_PAINT_ROWS)
 
     def set_style(self, style):
-        self.style = style
-        self.update()
+        if style != self.style:
+            self.style = style
+            self._invalidate_scene()
 
     def set_orientation(self, orientation):
         if orientation != self.orientation:
             self.orientation = orientation
-            self._project_orientation()
+            self._view_xyz = None
+            self._invalidate_scene(interacting=True)
 
-    def _project_orientation(self):
-        self._view_xyz = {i: in_frame(self.orientation, *p) for i, p in self._points.items()}
+    def _invalidate_scene(self, *, interacting=False):
+        self._background = None
+        if interacting and self._backbone_rows >= _INTERACTIVE_ROWS:
+            self._detail_timer.start()
         self.update()
+
+    def _view_coordinates(self):
+        if self._view_xyz is None:
+            self._view_xyz = {i: in_frame(self.orientation, *p) for i, p in self._points.items()}
+        return self._view_xyz
 
     def fit(self):
         self.set_framing(1., 0., 0.)
@@ -75,7 +100,7 @@ class PolymerView(MoleculeEditView):
             raise ValueError("Use a polymer zoom from 0.3 to 8 and finite pan offsets")
         self.zoom = zoom
         self._offset = QPointF(x, y)
-        self.update()
+        self._invalidate_scene()
 
     def _scale(self):
         size = min(self.width(), self.height())
@@ -85,24 +110,29 @@ class PolymerView(MoleculeEditView):
         return QPointF(self.width() / 2, self.height() / 2) + self._offset
 
     def atom_position(self, index):
-        x, y, _ = self._view_xyz[index]
+        x, y, _ = self._view_coordinates()[index]
         return self._origin() + QPointF(x, -y) * self._scale()
 
     def _target_at(self, point):
         best = (36., math.inf, -1)
         position = point - self._origin()
         scale = self._scale()
-        for i, (x, y, z) in self._view_xyz.items():
-            distance = (position.x() - x * scale) ** 2 + (position.y() + y * scale) ** 2
-            best = min(best, (distance, -z, i))
+        px, py = position.x(), position.y()
+        for i, (x, y, z) in self._view_coordinates().items():
+            dx, dy = px - x * scale, py + y * scale
+            distance = dx ** 2 + dy ** 2
+            if distance <= best[0]:
+                best = min(best, (distance, -z, i))
         return (best[2],) if best[2] >= 0 else ()
 
     def wheelEvent(self, event):
         event.accept()
         zoom = polymer_wheel_zoom(self.zoom, event)
+        if zoom == self.zoom:
+            return
         self._offset += (event.position() - self._origin()) * (1. - zoom / self.zoom)
         self.zoom = zoom
-        self.update()
+        self._invalidate_scene(interacting=True)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -135,6 +165,9 @@ class PolymerView(MoleculeEditView):
         return bool(self._points)
 
     def paint_structure(self, painter):
+        self._paint_scene(painter)
+
+    def _paint_scene(self, painter, *, simplified=False):
         if not self.has_exportable_structure():
             return
         painter.save()
@@ -148,15 +181,29 @@ class PolymerView(MoleculeEditView):
             for i in self._dot_atoms:
                 painter.setBrush(self._chain_colors.get(i, color))
                 painter.drawEllipse(self.atom_position(i), 2.4, 2.4)
-            draw_backbone(painter, self.style, self._strands, self._view_xyz, self._elements,
-                          self._chain_colors, self._scale(), self._origin())
+            draw_backbone(painter, self.style, self._strands, self._view_coordinates(), self._elements,
+                          self._chain_colors, self._scale(), self._origin(), simplified=simplified)
         finally:
             painter.restore()
 
     def paintEvent(self, event):
+        # Hover and selection paint only their overlay. Vector exports use
+        # paint_structure() directly and always keep the complete mesh.
+        ratio = self.devicePixelRatioF()
+        key = (self.width(), self.height(), ratio)
+        if self._background is None or key != self._background_key:
+            self._background_key = key
+            picture = QPixmap(math.ceil(self.width() * ratio), math.ceil(self.height() * ratio))
+            picture.setDevicePixelRatio(ratio)
+            picture.fill(SKETCH_PAPER)
+            scene = QPainter(picture)
+            try:
+                self._paint_scene(scene, simplified=self._detail_timer.isActive())
+            finally:
+                scene.end()
+            self._background = picture
         painter = QPainter(self)
-        painter.fillRect(self.rect(), SKETCH_PAPER)
-        self.paint_structure(painter)
+        painter.drawPixmap(QPointF(), self._background)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(QColor("#8D435D"), 1.4))
         painter.setBrush(QColor(250, 241, 244, 220))

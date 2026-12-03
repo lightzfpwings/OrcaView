@@ -13,7 +13,7 @@ _LIGHT = QVector3D(-.35, .55, .76).normalized()
 _CARTOON_RADII = {"compact": (1.05, .22), "extended": (1.15, .20), None: (.35, .35)}
 
 
-def _spans(points, shapes, dna, mode, closed, scale):
+def _spans(points, shapes, dna, mode, closed, scale, simplified):
     tangents, sides = frames(points, shapes, dna, closed)
     count = len(points)
     if mode == "cartoon" and not dna:
@@ -32,14 +32,21 @@ def _spans(points, shapes, dna, mode, closed, scale):
         p = a + tangents[i] * (length / 3.)
         q = b - tangents[j] * (length / 3.)
         start, middle, end = p-a, q-p, b-q
-        steps = max(2, min(10, math.ceil(length * scale / 7.)))
+        steps = 1 if simplified else max(2, min(10, math.ceil(length * scale / 7.)))
         arrow = mode == "cartoon" and shapes[i] == "extended" and shapes[j] != "extended"
         for k in range(first_sample, steps + 1):
             t = k / steps
             u = 1. - t
-            center = a*(u**3) + p*(3.*u*u*t) + q*(3.*u*t*t) + b*(t**3)
-            direction = unit(start*(u*u) + middle*(2.*u*t) + end*(t*t))
-            side = transverse(sides[i]*u + sides[j]*t, direction)
+            if k == 0:
+                center, tangent, side = a, start, sides[i]
+            elif k == steps:
+                center, tangent, side = b, end, sides[j]
+            else:
+                center = a*(u**3) + p*(3.*u*u*t) + q*(3.*u*t*t) + b*(t**3)
+                tangent = start*(u*u) + middle*(2.*u*t) + end*(t*t)
+                side = sides[i]*u + sides[j]*t
+            direction = unit(tangent)
+            side = transverse(side, direction)
             normal = unit(QVector3D.crossProduct(direction, side))
             width = radii[i][0]*u + radii[j][0]*t
             if arrow:
@@ -50,23 +57,26 @@ def _spans(points, shapes, dna, mode, closed, scale):
         first_sample = 1  # Neighboring segments share their endpoint ring.
 
 
-def _tube(faces, spans, closed, base, project):
+def _tube(faces, spans, closed, base, project, section):
     rgb = base.getRgbF()[:3]
 
     def add_face(vertices):
-        normal = QVector3D.normal(vertices[1] - vertices[0], vertices[-1] - vertices[0])
+        first, second, last = vertices[0][0], vertices[1][0], vertices[-1][0]
+        normal = QVector3D.normal(second - first, last - first)
         if normal.z() <= 0.:
             return
         light = max(0., QVector3D.dotProduct(normal, _LIGHT))
         shade, glint = .70 + .38 * light, .17 * light**8
         color = QColor.fromRgbF(*(min(1., c * shade + (1. - c) * glint) for c in rgb))
-        polygon = project.map(QPolygonF([point.toPointF() for point in vertices]))
-        depth = sum(p.z() for p in vertices) / len(vertices)
+        polygon = project.map(QPolygonF([point for _, point, _ in vertices]))
+        depth = sum(z for _, _, z in vertices) / len(vertices)
         faces.append((depth, color, polygon))
 
     previous = None
     for center, side, normal in spans:
-        ring = [center + side*c + normal*s for c, s in _RING]
+        # Neighboring facets share ring vertices and their screen-plane projection.
+        points = (center + side*c + normal*s for c, s in section)
+        ring = [(point, point.toPointF(), point.z()) for point in points]
         if previous is None:
             if not closed:
                 add_face(ring[::-1])
@@ -79,7 +89,7 @@ def _tube(faces, spans, closed, base, project):
     return previous is not None
 
 
-def draw_backbone(painter, mode, strands, view_xyz, elements, chain_colors, scale, origin):
+def draw_backbone(painter, mode, strands, view_xyz, elements, chain_colors, scale, origin, *, simplified=False):
     """Paint connected strands from atom-indexed camera coordinates in Å.
 
     Greater Z is nearer the observer. Guide points come only from the supplied
@@ -91,6 +101,7 @@ def draw_backbone(painter, mode, strands, view_xyz, elements, chain_colors, scal
     if scale <= 0. or not strands:
         return
     project = QTransform(scale, 0., 0., -scale, origin.x(), origin.y())
+    section = _RING[::2] if simplified else _RING
     xyz = {i: QVector3D(*view_xyz[i]) for strand in strands for i in strand}
     faces = []
     for strand in strands:
@@ -101,8 +112,8 @@ def draw_backbone(painter, mode, strands, view_xyz, elements, chain_colors, scal
             continue
         base = chain_colors[strand[0]]
         points = [xyz[i] for i in sites]
-        spans = _spans(points, [shapes.get(i) for i in sites], bool(phosphates), mode, closed, scale)
-        if not _tube(faces, spans, closed, base, project):
+        spans = _spans(points, [shapes.get(i) for i in sites], bool(phosphates), mode, closed, scale, simplified)
+        if not _tube(faces, spans, closed, base, project, section):
             p = points[0]
             faces.append((p.z(), base, project.map(p.toPointF())))
         if mode == "cartoon":

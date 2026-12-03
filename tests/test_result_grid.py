@@ -2,14 +2,15 @@
 
 import os
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import QRect, Qt
-    from PySide6.QtGui import QKeySequence
+    from PySide6.QtCore import QEvent, QPointF, QRect, Qt
+    from PySide6.QtGui import QHelpEvent, QKeySequence, QMouseEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyleOptionViewItem, QTableWidgetSelectionRange
+    from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyleOptionViewItem, QTableWidgetSelectionRange, QToolTip
     from orcaview.core.provenance import ArtifactRef
     from orcaview.gui.foundation_panel import FoundationPanel
     from orcaview.orca.log_properties import LogProperty
@@ -75,6 +76,53 @@ class ResultGridTests(unittest.TestCase):
                          ['Enthalpy H (298.15 K)', "-70.0 Eh", 'Enthalpy H (350.0 K)', "-70.0 Eh"])
         for column, temp in zip((0, 2), temperatures):
             self.assertIn(temp, self.table.item(0, column).toolTip())
+            option = QStyleOptionViewItem()
+            self.table.itemDelegateForColumn(column).initStyleOption(option, self.table.model().index(0, column))
+            self.assertEqual(option.text, f"H ({temp.split(' · ')[0]})")
+
+    def test_short_result_name_keeps_full_text_in_details_and_waits_per_cell(self):
+        props = (
+            LogProperty("Thermochemistry", "Gibbs free energy G", -76.17, "Eh", 22, "298.15 K"),
+            LogProperty("Thermochemistry", "Enthalpy H", -76.15, "Eh", 31),
+        )
+        report = LogReport(ArtifactRef.from_bytes(b"thermo", "orca-out", "/data/thermo.out"),
+                           props, (), "Normal termination")
+        self.panel.set_log_report(report, standalone=True)
+        self.app.processEvents()
+        table = self.table
+        name = table.model().index(0, 0)
+        option = QStyleOptionViewItem()
+        table.itemDelegateForColumn(0).initStyleOption(option, name)
+        self.assertEqual(option.text, "G")
+        self.assertEqual(name.data(), "Gibbs free energy G")
+        self.assertIn("Gibbs free energy G", self.panel.details.text())
+
+        def hover(column):
+            viewport = table.viewport()
+            point = table.visualItemRect(table.item(0, column)).center()
+            global_point = viewport.mapToGlobal(point)
+            move = QMouseEvent(QEvent.Type.MouseMove, QPointF(point), QPointF(global_point),
+                               Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+            QApplication.sendEvent(viewport, move)
+            QApplication.sendEvent(viewport, QHelpEvent(QEvent.Type.ToolTip, point, global_point))
+
+        with patch.object(QToolTip, "showText") as show, patch.object(QToolTip, "hideText") as hide:
+            hover(2)
+            QTest.qWait(800)
+            hover(0)
+            QTest.qWait(2400)
+            show.assert_not_called()
+            QTest.qWait(680)
+            show.assert_called_once()
+            detail = show.call_args.args[1]
+            for text in ("Gibbs free energy G", "-76.17 Eh", "298.15 K", "thermo.out", "Line 22"):
+                self.assertIn(text, detail)
+            show.reset_mock()
+            hover(1)
+            hide.assert_called_once()
+            self.panel.set_log_report(None, standalone=True)
+            self.assertFalse(table._tip_timer.isActive())
+            show.assert_not_called()
 
     def test_four_visible_columns_share_width_and_alignment(self):
         table = self.table

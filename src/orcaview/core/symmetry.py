@@ -92,30 +92,39 @@ def rotation_matrix(axis, angle, sign=1):
                        for j in range(3)) for i in range(3))
 
 
+def _transform(matrix, point):
+    first, second, third = matrix
+    return _dot(first, point), _dot(second, point), _dot(third, point)
+
+
 class _Matcher:
     def __init__(self, points, elements, tolerance):
-        self.points, self.elements, self.tolerance = points, elements, tolerance
+        self.points, self.tolerance = points, tolerance
         self.width = 2 * tolerance
-        self.cells = defaultdict(list)
-        for i, p in enumerate(points):
-            key = tuple(math.floor(x / self.width) for x in p)
-            self.cells[(elements[i], *key)].append(i)
+        cells = {element: defaultdict(list) for element in set(elements)}
+        self.neighborhoods = tuple(cells[element] for element in elements)
+        for i, ((x, y, z), lookup) in enumerate(zip(points, self.neighborhoods)):
+            key = math.floor(x / self.width), math.floor(y / self.width), math.floor(z / self.width)
+            lookup[key].append(i)
 
     def match(self, matrix):
+        tolerance, width = self.tolerance, self.width
         options = []
-        for e, p in zip(self.elements, self.points):
-            q = tuple(_dot(row, p) for row in matrix)
-            cells = [range(math.floor((x - self.tolerance) / self.width),
-                           math.floor((x + self.tolerance) / self.width) + 1) for x in q]
+        for lookup, p in zip(self.neighborhoods, self.points):
+            q = _transform(matrix, p)
+            cells = [range(math.floor((x - tolerance) / width),
+                           math.floor((x + tolerance) / width) + 1) for x in q]
             hits = []
             for cell in product(*cells):
-                for j in self.cells.get((e, *cell), ()):
+                for j in lookup.get(cell, ()):
                     distance = math.dist(q, self.points[j])
-                    if distance <= self.tolerance:
+                    if distance <= tolerance:
                         hits.append((distance, j))
             if not hits:
                 return None
-            options.append([j for _, j in sorted(hits)])
+            if len(hits) > 1:
+                hits.sort()
+            options.append([j for _, j in hits])
         first = tuple(row[0] for row in options)
         if len(set(first)) == len(first):
             return first
@@ -153,7 +162,7 @@ def _refine(matrix, points, mapping):
     covariance = [[0.] * 3 for _ in range(3)]
     rhs = [0.] * 3
     for p, j in zip(points, mapping):
-        q = tuple(_dot(row, p) for row in matrix)
+        q = _transform(matrix, p)
         delta = _cross(q, points[j])
         for i in range(3):
             rhs[i] += delta[i]
@@ -193,7 +202,7 @@ def _verified_operation(matrix, sign, mapping, points, tolerance):
     numerator = round(angle * denominator / math.tau)
     order = denominator // math.gcd(numerator, denominator)
     snapped = rotation_matrix(axis, math.tau * numerator / denominator, sign)
-    if any(math.dist(tuple(_dot(row, p) for row in snapped), points[j]) > tolerance
+    if any(math.dist(_transform(snapped, p), points[j]) > tolerance
            for p, j in zip(points, mapping)):
         return None
     return SymmetryOperation(sign, order, _canonical(axis) if order > 1 else None)
