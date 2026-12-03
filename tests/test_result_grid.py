@@ -80,6 +80,39 @@ class ResultGridTests(unittest.TestCase):
             self.table.itemDelegateForColumn(column).initStyleOption(option, self.table.model().index(0, column))
             self.assertEqual(option.text, f"H ({temp.split(' · ')[0]})")
 
+    def test_interpretation_follows_selection_and_short_details_leave_room_for_it(self):
+        properties = (
+            LogProperty("Frontier orbitals", "HOMO", -5.07, "eV", 31, "α spin"),
+            *(LogProperty("Thermochemistry", "Gibbs free energy G", -76.17, "Eh", n, "298.15 K")
+              for n in range(41, 48)),
+            LogProperty("Electronic energy", "Uncataloged quantity", 0.01, "Eh", 52),
+        )
+        ir = SpectrumTable("ir", "Infrared spectrum", ("Mode", "Wavenumber"), ((1, 1595.0),), 61)
+        report = LogReport(ArtifactRef.from_bytes(b"fixture", "orca-out", "/data/test.out"),
+                           properties, (ir,), "Normal termination")
+        self.panel.set_log_report(report, standalone=True)
+        self.app.processEvents()
+        self.assertTrue(self.panel.explanation_card.isVisible())
+        self.assertIn("highest occupied molecular orbital", self.panel.explanation.text())
+        self.assertEqual(self.panel.tables.height(), self.panel.tables.maximumHeight())
+        self.assertGreaterEqual(self.panel.log_table.viewport().height(), self.panel.log_table.rowHeight(0))
+        self.assertLess(self.panel.tables.geometry().bottom(), self.panel.explanation_card.y())
+        self.assertGreater(self.panel.explanation.heightForWidth(self.panel.explanation.width()), 0)
+        self.assertGreaterEqual(self.panel.explanation.height(),
+                                self.panel.explanation.heightForWidth(self.panel.explanation.width()))
+
+        self.table.setCurrentItem(self.panel._series_items[1])
+        self.assertIn("G = H − TS", self.panel.explanation.text())
+        self.assertEqual(self.panel.log_model.rowCount(), 7)
+        self.assertEqual(self.panel.tables.maximumHeight(), self.panel._full_result_table_height)
+
+        self.panel.spectra.setCurrentItem(self.panel.spectra.topLevelItem(0))
+        self.assertIn("dipole moment", self.panel.explanation.text())
+        self.assertIn("61", self.panel.details.text())
+        self.table.setCurrentItem(self.panel._series_items[2])
+        self.assertTrue(self.panel.explanation_card.isHidden())
+        self.assertEqual(self.panel.explanation.text(), "")
+
     def test_short_result_name_keeps_full_text_in_details_and_waits_per_cell(self):
         props = (
             LogProperty("Thermochemistry", "Gibbs free energy G", -76.17, "Eh", 22, "298.15 K"),

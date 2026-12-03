@@ -1,16 +1,15 @@
 """Widgets and layout of the Result workspace."""
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QPushButton,
-    QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTabWidget, QTableView, QTreeWidget,
-    QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
+    QSplitter, QStackedWidget, QTabWidget, QTreeWidget, QVBoxLayout, QWidget,
 )
 
 from orcaview.gui import typography
 from orcaview.gui.atom_table import AtomCoordinateTable
 from orcaview.gui.project_navigation import WrappingTreeLabel
-from orcaview.gui.result_display import report_text
+from orcaview.gui.result_detail_table import LogTableModel, ResultDetailTable
 from orcaview.gui.result_table import CalculationResultTable, enable_table_copy
 from orcaview.gui.spectrum_preview import SpectrumPreview
 from orcaview.gui.viewport import MoleculeViewport
@@ -25,6 +24,9 @@ QLabel#foundationTitle { color: #372F2D; font-size: 22px; font-weight: $heading_
 QLabel#sectionTitle { color: #372F2D; font-size: 14px; font-weight: $section_weight; padding: 8px 0; }
 QTabBar#resultInspectorTabs::tab { padding: 8px 7px; }
 QLabel#foundationDetails { color: #372F2D; padding: 10px 8px; }
+QFrame#resultExplanation { background: #F5F0E9; border: 1px solid #DDD5CB; border-radius: 6px; }
+QLabel#resultExplanationTitle { color: #76394D; font-weight: $section_weight; }
+QLabel#resultExplanationText { color: #372F2D; }
 QLabel#bondLength { color: #76394D; font-weight: $section_weight; padding: 8px; }
 QPushButton#atomicPopulations, QPushButton#designResultGeometry { padding: 7px 6px; }
 QScrollArea, QScrollArea > QWidget > QWidget { background: #FFFDF9; border: none; }
@@ -36,6 +38,7 @@ QTableView#resultDatasets, QStackedWidget#resultValuesFrame, QFrame#resultInspec
     background: #FFFDF9; border: 1px solid #B2A397; border-radius: 6px;
 }
 QTableView#foundationAtoms, QTableView#logValues { border: none; }
+QTableView#logValues { selection-color: #904359; }
 QTabWidget#resultInspector::pane { border: none; background: #FFFDF9; }
 QHeaderView::section { background: #FAF7F2; padding: 7px 3px; border: none; border-bottom: 1px solid #DDD5CB; color: #70635F; }
 QTableView::item { padding: 3px; }
@@ -51,36 +54,6 @@ def _label(text="", name=None):
     if name:
         label.setObjectName(name)
     return label
-
-
-class _LogTableModel(QAbstractTableModel):
-    """Display printed spectral or property rows without building widgets per value."""
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.columns = ()
-        self.rows = ()
-
-    def set_table(self, columns, rows):
-        self.beginResetModel()
-        self.columns, self.rows = tuple(report_text(key) for key in columns), rows
-        self.endResetModel()
-
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self.rows)
-
-    def columnCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self.columns)
-
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if index.isValid() and role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
-            value = self.rows[index.row()][index.column()]
-            return "—" if value is None else str(value)
-
-    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            return self.columns[section]
-        return super().headerData(section, orientation, role)
 
 
 def _result_toolbar(panel, layout):
@@ -165,24 +138,32 @@ def _inspector_pane(panel):
     panel.table_title = _label(tr("Atomic coordinates / Å"), "sectionTitle")
     table_layout.addWidget(panel.table_title)
     panel.atoms = AtomCoordinateTable()
-    panel.log_table = QTableView()
-    panel.log_table.setObjectName("logValues")
-    panel.log_model = _LogTableModel(panel.log_table)
+    panel.log_table = ResultDetailTable()
+    panel.log_model = LogTableModel(panel.log_table)
     panel.log_table.setModel(panel.log_model)
     enable_table_copy(panel.atoms)
     enable_table_copy(panel.log_table)
-    panel.log_table.setAlternatingRowColors(True)
-    panel.log_table.verticalHeader().hide()
-    panel.log_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    panel.log_table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-    panel.log_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-    panel.log_table.horizontalHeader().setStretchLastSection(True)
     panel.tables = QStackedWidget()
     panel.tables.setObjectName("resultValuesFrame")
     panel.tables.setFrameShape(QFrame.Shape.StyledPanel)
     panel.tables.addWidget(panel.atoms)
     panel.tables.addWidget(panel.log_table)
+    panel._full_result_table_height = panel.tables.maximumHeight()
     table_layout.addWidget(panel.tables, 3)
+
+    panel.explanation_card = QFrame()
+    panel.explanation_card.setObjectName("resultExplanation")
+    panel.explanation_card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+    explanation_layout = QVBoxLayout(panel.explanation_card)
+    explanation_layout.setContentsMargins(12, 10, 12, 11)
+    explanation_layout.setSpacing(5)
+    explanation_layout.addWidget(_label(tr("Interpretation"), "resultExplanationTitle"))
+    panel.explanation = _label(name="resultExplanationText")
+    panel.explanation.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    explanation_layout.addWidget(panel.explanation)
+    panel.explanation_card.hide()
+    table_layout.addWidget(panel.explanation_card)
+
     panel.details = _label("", "foundationDetails")
     panel.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     panel.details.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
@@ -248,5 +229,6 @@ def build_result_layout(panel):
     panel.datasets.currentItemChanged.connect(panel._dataset_changed)
     panel.spectra.currentItemChanged.connect(panel._spectrum_changed)
     panel.log_table.doubleClicked.connect(panel._open_frequency_row)
+    panel.log_table.horizontalScrollBar().rangeChanged.connect(panel._fit_result_table)
     panel.atoms.itemSelectionChanged.connect(panel._table_selected)
     panel.viewport.selection_changed.connect(panel._viewport_selected)

@@ -2,7 +2,7 @@
 
 [简体中文](CLI.md) · [Desktop manual](MANUAL.en.md) · [CLI coverage](CLI_COVERAGE.md)
 
-This reference applies to OrcaView 0.1.0b2.
+This reference applies to OrcaView 0.1.0b3.
 
 ## Start OrcaView from a terminal
 

@@ -13,8 +13,12 @@ from orcaview.gui.result_display import (
     log_reference_snapshot, matched_energy_lines, property_context_qualifiers, property_names, qualify_result_names,
     report_text, source_file_details,
 )
+from orcaview.gui.result_explanations import property_explanation, spectrum_explanation
 from orcaview.i18n import tr
 from orcaview.results.optimization import optimization_runs
+
+
+_COMPACT_DETAIL_ROWS = 5
 
 
 class ResultReportView:
@@ -139,6 +143,8 @@ class ResultReportView:
         elif self.document is not None:
             ref = self.selected_snapshot.ref if self.selected_snapshot is not None else self.document.head.ref
             self.view_geometry(ref)
+        else:
+            self._set_result_explanation()
 
     def _rebuild_results(self, snapshots, datasets):
         report = self._report
@@ -234,22 +240,21 @@ class ResultReportView:
         self._dataset_id = None
         self._clear_population_view()
         self._select_ids(())
-        self.tables.setCurrentWidget(self.log_table)
-        self.table_title.setText(tr("Calculation results"))
         self.log_model.set_table((), ())
-        self.details.setText(log_overview_status(self._report) + "\n" + tr("No displayable calculation results were found in this log."))
-        self.evidence.setPlainText(source_file_details((self._report.source,)))
+        details = log_overview_status(self._report) + "\n" + tr("No displayable calculation results were found in this log.")
+        self._show_inspector(self.log_table, tr("Calculation results"), details,
+                             source_file_details((self._report.source,)))
 
     def _show_log_selection(self, kind, index):
         snapshot = self._log_snapshot
-        if snapshot is not None:
-            self.geometry_pane.show()
-            if self.selected_snapshot is None or self.selected_snapshot.ref != snapshot.ref:
-                self._show_snapshot(snapshot)
-        else:
+        if snapshot is None:
             self._clear_population_view()
             self._select_ids(())
             self.geometry_pane.hide()
+        elif self.selected_snapshot is None or self.selected_snapshot.ref != snapshot.ref:
+            self._show_snapshot_scene(snapshot)
+        else:
+            self.geometry_pane.show()
         self._dataset_id = None
         self._log_selection = kind, index
         self.design_button.setEnabled(snapshot is not None)
@@ -259,6 +264,7 @@ class ResultReportView:
             self.spectrum_preview.set_spectrum(data)
             title, line = report_text(data.title), data.source_line
             self.log_model.set_table(data.columns, data.rows)
+            explanation = spectrum_explanation(data)
             description = title + " · " + tr("{count} rows", count=len(data.rows))
             selected, other = self.spectra, self.datasets
             item = self.spectra.topLevelItem(index)
@@ -267,6 +273,7 @@ class ResultReportView:
             prop = series[0]
             title, line = report_text(prop.label), prop.line
             self._load_property_table(series)
+            explanation = property_explanation(prop)
             description = f"{tr(prop.group)} · {title}   {prop.value} {prop.unit}\n{report_text(prop.context)}".rstrip()
             selected, other = self.datasets, self.spectra
             item = self._series_items[index]
@@ -275,12 +282,37 @@ class ResultReportView:
                 selected.setCurrentItem(item)
             other.clearSelection()
             other.setCurrentItem(None)
-        self.tables.setCurrentWidget(self.log_table)
-        self.table_title.setText(title)
-        self.details.setText("\n".join((description, tr("Source file  ") + log_filename(self._report),
-                                        tr("Source line  ") + str(line), log_overview_status(self._report))))
-        self.evidence.setPlainText(source_file_details((self._report.source,)))
+        details = "\n".join((description, tr("Source file  ") + log_filename(self._report),
+                             tr("Source line  ") + str(line), log_overview_status(self._report)))
+        self._show_inspector(self.log_table, title, details, source_file_details((self._report.source,)),
+                             explanation=explanation)
 
     def _load_property_table(self, series):
         self.log_model.set_table(("Value", "Unit", "Calculation context", "Log line"),
-                                 tuple((p.value, p.unit, report_text(p.context), p.line) for p in series))
+                                 tuple((p.value, p.unit, report_text(p.context), p.line) for p in series),
+                                 property_rows=True)
+
+    def _show_inspector(self, table, title, details, evidence, *, explanation=""):
+        self.tables.setCurrentWidget(table)
+        self.table_title.setText(title)
+        self.details.setText(details)
+        self.evidence.setPlainText(evidence)
+        self._set_result_explanation(explanation)
+
+    def _set_result_explanation(self, text=""):
+        self.explanation.setText(text)
+        self.explanation_card.setVisible(bool(text))
+        self._fit_result_table()
+
+    def _fit_result_table(self):
+        rows = self.log_model.rowCount()
+        if (self.explanation_card.isHidden() or self.tables.currentWidget() is not self.log_table
+                or not 0 < rows <= _COMPACT_DETAIL_ROWS):
+            self.tables.setMaximumHeight(self._full_result_table_height)
+            return
+        height = self.log_table.horizontalHeader().sizeHint().height() + 2 * self.tables.frameWidth()
+        height += sum(self.log_table.rowHeight(row) for row in range(rows))
+        scrollbar = self.log_table.horizontalScrollBar()
+        if scrollbar.maximum():
+            height += scrollbar.sizeHint().height()
+        self.tables.setMaximumHeight(height)

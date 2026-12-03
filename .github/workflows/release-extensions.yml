@@ -198,12 +198,14 @@ jobs:
         env:
           QT_QPA_PLATFORM: ${{ runner.os == 'Windows' && 'windows' || 'offscreen' }}
         run: python -m unittest discover -s tests -p test_population_label_placement.py -v
-      - name: Test Result grid labels, delayed details and copying
+      - name: Test Result grid and detail tables
         if: hashFiles('tests/test_result_grid.py') != ''
         shell: bash
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m unittest discover -s tests -p test_result_grid.py -v
+        run: |
+          python -m unittest discover -s tests -p test_result_grid.py -v
+          python -m unittest discover -s tests -p test_result_detail_table.py -v
       - name: Test protein and DNA backbone views and zoom
         if: hashFiles('tests/test_design_biopolymer_zoom.py') != ''
         shell: bash

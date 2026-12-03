@@ -8,6 +8,7 @@ from orcaview.editing.coordinates import CoordinateDefinition, measure
 from orcaview.gui.population_dialog import PopulationDialog
 from orcaview.gui.population_map import PopulationMap, PopulationStyle, available_populations
 from orcaview.gui.result_display import describe, log_filename, report_text, source_file_details
+from orcaview.gui.result_explanations import dataset_explanation, property_explanation
 from orcaview.gui.result_layout import build_result_layout
 from orcaview.gui.result_report_view import ResultReportView
 from orcaview.i18n import tr
@@ -109,6 +110,7 @@ class FoundationPanel(ResultReportView, QWidget):
         self._select_ids(())
         self.spectrum_preview.set_spectrum(None)
         self.log_model.set_table((), ())
+        self._set_result_explanation()
         self.details.clear()
         self.evidence.clear()
 
@@ -129,10 +131,9 @@ class FoundationPanel(ResultReportView, QWidget):
             return
         snapshot = self.document.resolve(ref)
         self._dataset_id = None
-        self.datasets.blockSignals(True)
-        self.datasets.clearSelection()
-        self.datasets.setCurrentItem(None)
-        self.datasets.blockSignals(False)
+        with QSignalBlocker(self.datasets):
+            self.datasets.clearSelection()
+            self.datasets.setCurrentItem(None)
         self._show_snapshot(snapshot)
 
     def view_dataset(self, dataset_id):
@@ -146,27 +147,44 @@ class FoundationPanel(ResultReportView, QWidget):
             if dataset_id not in self._dataset_items:
                 return
         self._dataset_id = dataset_id
-        self.datasets.blockSignals(True)
         item = self._dataset_items[dataset_id]
-        if self.datasets.name_item(self.datasets.currentItem()) != item:
-            self.datasets.setCurrentItem(item)
-        self.datasets.blockSignals(False)
+        with QSignalBlocker(self.datasets):
+            if self.datasets.name_item(self.datasets.currentItem()) != item:
+                self.datasets.setCurrentItem(item)
         self._show_snapshot(snapshot, data, retain_selection=True)
-        series_index = self._merged_series.get(dataset_id)
-        if series_index is not None:
-            series = self._series[series_index]
-            line = series[0].line
-            self.details.setText(self.details.text() + "\n" + tr("Source line  ") + f"{line} · {log_filename(self._report)}")
-            self.evidence.setPlainText(source_file_details((self._report.source,)))
-            if len(series) > 1:
-                self._load_property_table(series)
-                self.tables.setCurrentWidget(self.log_table)
-                self.table_title.setText(report_text(series[0].label))
 
     def _show_snapshot(self, snapshot, data=None, *, retain_selection=False):
+        title = self._show_snapshot_scene(snapshot, data, retain_selection=retain_selection)
+        table = self.atoms
+        artifacts = data.provenance.parents if data is not None else snapshot.provenance.parents
+        details = describe(snapshot, data)
+        if self._report is not None and self._report.source in artifacts:
+            details += "\n" + report_text(self._report.status)
+
+        series_index = self._merged_series.get(data.dataset_id) if data is not None else None
+        if series_index is not None:
+            series = self._series[series_index]
+            prop = series[0]
+            details += "\n" + tr("Source line  ") + f"{prop.line} · {log_filename(self._report)}"
+            evidence = source_file_details((self._report.source,))
+            explanation = property_explanation(prop)
+            if len(series) > 1:
+                self._load_property_table(series)
+                table, title = self.log_table, report_text(prop.label)
+        else:
+            if data is None and snapshot.provenance.kind == "schema1-import" and self._input_path:
+                # Legacy projects record the container alongside the original input.
+                artifacts = tuple(ref for ref in artifacts if ref.format != "orcaview.schema1")
+            if data is not None and data.array_ref is not None:
+                artifacts += (data.array_ref,)
+            evidence = source_file_details(
+                artifacts, input_path=self._input_path if data is None else "", project_path=self._project_path)
+            explanation = dataset_explanation(data) if data is not None else ""
+        self._show_inspector(table, title, details, evidence, explanation=explanation)
+
+    def _show_snapshot_scene(self, snapshot, data=None, *, retain_selection=False):
         self._log_selection = None
         self.geometry_pane.show()
-        self.tables.setCurrentWidget(self.atoms)
         with QSignalBlocker(self.spectra):
             self.spectra.setCurrentItem(None)
         same_geometry = self.selected_snapshot == snapshot
@@ -179,20 +197,9 @@ class FoundationPanel(ResultReportView, QWidget):
         if data is not None and any(d.dataset_id == data.dataset_id for d in self._populations):
             self._population_id = data.dataset_id
         self._display_population(self._population_id, self._population_style)
-        self._populate_atoms(snapshot, data)
+        title = self._populate_atoms(snapshot, data)
         self._select_ids(previous_ids)
-        artifacts = data.provenance.parents if data is not None else snapshot.provenance.parents
-        details = describe(snapshot, data)
-        if self._report is not None and self._report.source in artifacts:
-            details += "\n" + report_text(self._report.status)
-        self.details.setText(details)
-        if data is None and snapshot.provenance.kind == "schema1-import" and self._input_path:
-            # Legacy projects record the container alongside the original input.
-            artifacts = tuple(ref for ref in artifacts if ref.format != "orcaview.schema1")
-        if data is not None and data.array_ref is not None:
-            artifacts += (data.array_ref,)
-        self.evidence.setPlainText(source_file_details(
-            artifacts, input_path=self._input_path if data is None else "", project_path=self._project_path))
+        return title
 
     def _clear_population_view(self):
         self._population_id = None
@@ -226,7 +233,6 @@ class FoundationPanel(ResultReportView, QWidget):
         atom_axis = data is not None and len(data.shape) == 1 and data.axes[0].kind == "atom"
         ids = set(data.axes[0].ids) if atom_axis else set()
         values = dict(zip(data.axes[0].ids, data.values)) if atom_axis and data.values is not None else {}
-        self.table_title.setText(tr("Per-atom values / {unit}    ·    Coordinates Å", unit=data.unit) if atom_axis else tr("Atomic coordinates / Å"))
         self.atoms.setUpdatesEnabled(False)
         self.atoms.blockSignals(True)
         self.atoms.setRowCount(len(snapshot.atom_ids))
@@ -261,6 +267,9 @@ class FoundationPanel(ResultReportView, QWidget):
         self.atoms.fit_columns(longest_coordinate)
         self.atoms.blockSignals(False)
         self.atoms.setUpdatesEnabled(True)
+        if atom_axis:
+            return tr("Per-atom values / {unit}    ·    Coordinates Å", unit=data.unit)
+        return tr("Atomic coordinates / Å")
 
     def _dataset_changed(self, current, previous):
         item = self.datasets.name_item(current)
