@@ -57,3 +57,11 @@ def spectrum_csv(source, curve=None, *, scale=1.0, normalized=False):
                      "Relative height" if curve is not None and normalized else source.y_label])
     writer.writerows(source.peaks if curve is None else ((x, y / scale) for x, y in curve))
     return stream.getvalue()
+
+
+PLOT_SIZES = {
+    "original": (900, 550),
+    "1:1": (900, 900),
+    "4:3": (900, 675),
+    "16:9": (960, 540),
+}

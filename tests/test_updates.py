@@ -89,6 +89,25 @@ class ReleaseUpdatesTest(unittest.TestCase):
         self.assertEqual(request.call_args.args[0].full_url,
                          "https://api.github.com/repos/lightzfpwings/OrcaView/releases?per_page=100&page=2")
 
+    def test_explicit_tag_bypasses_a_delayed_index_and_preserves_channel_and_version_rules(self):
+        tag = "v0.1.0a10"
+        data = release(tag, [WINDOWS], preview=True)
+        with patch.object(updates, "open_update_url", side_effect=[Response(data) for _ in range(3)]) as request:
+            chosen = updates.check_for_update("0.1.0a9", "Windows", "AMD64", tag=tag[1:])
+            self.assertEqual(chosen.asset.sha256, HASH)
+            self.assertEqual(chosen.version, tag[1:])
+            self.assertIsNone(updates.check_for_update("0.1.0a11", tag=tag))
+            self.assertIsNone(updates.check_for_update("0.0.9", tag=tag))
+            self.assertEqual({call.args[0].full_url for call in request.call_args_list}, {updates._API + "/tags/" + tag})
+        for bad_record in (dict(data, draft=True), dict(data, tag_name="v0.1.0a11")):
+            with self.subTest(record=bad_record), patch.object(updates, "open_update_url", return_value=Response(bad_record)):
+                with self.assertRaises(updates.UpdateError):
+                    updates.check_for_update("0.1.0a9", tag=tag)
+        with patch.object(updates, "open_update_url") as request:
+            with self.assertRaises(updates.UpdateError):
+                updates.check_for_update("0.1.0a9", tag="../releases")
+            request.assert_not_called()
+
     def test_manifest_fallback_requires_unambiguous_exact_filename(self):
         record = release("v0.1.0a10", [MAC])
         item = record["assets"][0]

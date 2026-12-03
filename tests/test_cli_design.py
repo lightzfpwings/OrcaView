@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import tempfile
@@ -24,12 +25,47 @@ class DesignCliTests(unittest.TestCase):
     def call(self, source, *flags, code=0, stdin=""):
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            result = main(["design", str(source), *map(str, flags)])
+            result = main(["design", *([str(source)] if source else []), *map(str, flags)])
         self.assertEqual(result, code, stderr.getvalue())
         if code:
             self.assertEqual(stdout.getvalue(), "")
             return stderr.getvalue()
         return json.loads(stdout.getvalue())
+
+    @unittest.skipUnless(find_spec("openbabel"), "requires Open Babel sequence support")
+    def test_empty_design_generates_a_polymer_and_keeps_2d_cleanup_disabled(self):
+        report = self.call(None, "--apply", '{"op":"generate-biopolymer","polymer":"protein","value":"AGST"}',
+                           "-o", self.project)
+        self.assertGreater(len(report["atoms"]), 25)
+        self.assertEqual(report["operations"][0]["op"], "generate-biopolymer")
+        before = self.project.read_bytes()
+        error = self.call(self.project, "--apply", '{"op":"clean-2d"}', "-o", self.project, code=2)
+        self.assertIn("optimize-3d", error)
+        self.assertEqual(self.project.read_bytes(), before)
+
+    def test_file_fragment_round_trip_preserves_bonds_and_sketch_without_a_clipboard(self):
+        self.call(self.water, "--apply", '{"op":"set-sketch-layout","xy":[[1,2],[3,4],[5,6]]}', "-o", self.project)
+        transfer = self.folder / "片段.json"
+        copied = self.folder / "copy.json"
+        self.assertEqual(main(["fragment", "export", str(self.project), str(transfer), "--atoms", "2"]), 0)
+        payload = json.loads(transfer.read_bytes())
+        self.assertEqual(payload["sketch_xy"], [[1, 2], [3, 4], [5, 6]])
+        self.assertEqual(len(payload["atoms"]), 3)
+        self.assertEqual(main(["fragment", "import", str(transfer), str(copied)]), 0)
+        original, empty_copy = (load_project(path).document.head for path in (self.project, copied))
+        self.assertEqual(original.molecule.atoms, empty_copy.molecule.atoms)
+        self.assertEqual(original.sketch_xy, empty_copy.sketch_xy)
+        with transfer.open(encoding="utf-8") as stream, patch("sys.stdin", stream):
+            self.assertEqual(main(["fragment", "import", "-", str(copied), "--into", str(self.project)]), 0)
+        duplicate = load_project(copied).document.head
+        self.assertEqual(duplicate.atom_ids[:3], original.atom_ids)
+        self.assertEqual((len(duplicate.atom_ids), len(duplicate.molecule.bonds)), (6, 4))
+        transfer.write_text('{"version":99}', encoding="utf-8")
+        before = copied.read_bytes()
+        error = self.call(self.project, "--apply", json.dumps({"op":"insert-fragment", "path":str(transfer)}),
+                          "-o", copied, code=2)
+        self.assertIn("fragment", error)
+        self.assertEqual(copied.read_bytes(), before)
 
     def test_ordered_edits_measurement_selection_and_atomic_failure(self):
         steps = [

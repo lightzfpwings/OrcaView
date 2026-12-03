@@ -26,6 +26,28 @@ JSON
 
 Each atom reference may be an integer row number **starting at 1** in the current step, or the atom's stable ID as a JSON string. A structural edit can change row numbers. Stored projects retain atom IDs between invocations. Separate imports of a raw structure create separate documents. The report lists each atom's `row` and `id`, and each edit reports newly added atom IDs.
 
+## Polymer geometry and images
+
+Omit the input filename to start an empty design. A `generate-biopolymer` edit accepts the same sequence, single FASTA record or PDB ID as the desktop builder. For an existing structure with multiple XYZ or ORCA result frames, `design INPUT --frame N` begins an edit from the selected frame. Frame numbers start at 1. For a compound ORCA output, `design`, `gui` and `render` accept `--log-job` with a numbered or named job.
+
+```sh
+orcaview design --apply '{"op":"generate-biopolymer","polymer":"protein","value":"AGST"}' -o peptide.oview.json
+orcaview render peptide.oview.json ribbon.png --view ribbon --view-along x --rotate y:-20
+orcaview render peptide.oview.json cartoon.pdf --view cartoon --zoom 1.4 --pan 8 -3
+orcaview gui peptide.oview.json --workspace design --polymer-style cartoon --left-zoom 1.4 --screenshot design.png
+```
+
+`ribbon` and `cartoon` export the left Design pane using the molecular Cartesian coordinates and chain colors. The initial orientation matches the right pane. `--view-along x|y|z` faces a positive displayed axis, then repeated `--rotate AXIS:DEGREES` options apply in order. In a GUI screenshot, `--pan` and `--zoom` frame the right pane independently of `--left-pan` and `--left-zoom`. A standalone export uses `--pan` and `--zoom` for the view being exported. `render --view 2d` exports the XY sketch, including its independently saved atom positions. `render INPUT OUTPUT --frame N` exports a coordinate-bearing result or XYZ frame. `gui TRAJECTORY --frame N --screenshot frame.png` captures the trajectory preview at that frame.
+
+## Copy a bonded component
+
+`fragment export` writes a portable copy of the component containing the selected atoms. It preserves fragment-local connectivity, directed bond styles, independent 2D positions and backbone annotations. Give one or more atom rows or stable IDs from the same molecule. `fragment import` creates a project or inserts the copy into the structure specified with `--into`. Use `--charge` and `--multiplicity` to set the electronic state of the assembled system. The fragment filename can be `-` for standard input or output.
+
+```sh
+orcaview fragment export water.oview.json water.fragment.json --atoms 1
+orcaview fragment import water.fragment.json dimer.oview.json --into water.oview.json
+```
+
 ## Operations
 
 In the desktop Design workspace, choose **Protein…** or **DNA…**, enter a PDB ID or a sequence, and click **Generate structure**. A PDB ID retrieves the first deposited model from RCSB and keeps the selected polymer type. The coordinates retain deposited hydrogens where present. Check the total charge and spin multiplicity before using deposited coordinates in a calculation. Unspecified atomic charges default to zero and the initial multiplicity is the lowest compatible with that electron count.
@@ -34,7 +56,7 @@ The left pane displays the polymer backbone as a **Ribbon** or **Cartoon** and f
 
 A plain sequence or a single FASTA record builds a starting geometry offline. Protein accepts the 20 standard one-letter amino acid codes and builds an idealized helical peptide. DNA accepts A, C, G and T in 5′ to 3′ order and builds the antiparallel complementary strand. **Undo** restores the previous structure. [PDB coordinate files](https://www.rcsb.org/docs/programmatic-access/file-download-services) · [Open Babel FASTA reader](https://openbabel.org/docs/FileFormats/FASTA_format.html)
 
-The 2D sketch traces the N–Cα–C backbone of each peptide and the sugar–phosphate backbone of each DNA strand with smooth curves. Each chain has its own color. In a projection of a 3D structure, the nearer strand appears darker and wider at crossings. An independently edited 2D layout keeps its atom positions. Ligands retain their usual atom-and-bond drawing. Selecting a backbone atom and copying its molecule includes the side chains or bases. The 3D preview and ORCA input use all atoms. A 2D image exported from Design or with `render --view 2d` uses the same backbone drawing.
+The 2D sketch traces the N–Cα–C backbone of each peptide and the sugar–phosphate backbone of each DNA strand with smooth curves. Each chain has its own color. In a projection of a 3D structure, the nearer strand appears darker and wider at crossings. An independently edited 2D layout keeps its atom positions. Ligands retain their usual atom-and-bond drawing. Selecting a backbone atom and copying its molecule includes the side chains or bases. The 3D preview and ORCA input use all atoms.
 
 For a protein or DNA structure, point at a region in either Design view and scroll to zoom up to 8× its fitted size. **Fit view** fits the left-hand backbone again. **Reset view** restores the right-hand camera.
 
@@ -48,6 +70,8 @@ The tables show the fields that accompany `op`. An atom object has the fields `e
 
 | Operation | Fields and behavior |
 | --- | --- |
+| `generate-biopolymer` | `polymer` is `protein` or `dna`. Supply the sequence, FASTA record or PDB ID in `value`. Replaces the current geometry and supports undo. |
+| `insert-fragment` | `path` names the fragment JSON produced by `fragment export`. Inserts a separate component in one undoable edit. |
 | `select` | An ordered `atom_ids` array. Use `[]` to clear the selection. |
 | `measure` | `atom_ids` in measurement order, with `kind` of `distance` (default), `angle` or `dihedral`. Angles and signed dihedrals use degrees. |
 | `symmetry` | Optional positive `tolerance` in ångströms (default 0.05). Returns the estimated geometric point group and principal axis. |
@@ -68,7 +92,7 @@ The tables show the fields that accompany `op`. An atom object has the fields `e
 | `insert-ring` | Set `size` to 3–12 for a carbon ring, or set `benzene` to true with size 6. For a heterocycle, set the matching size and use `heterocycle` with `pyrrole`, `furan`, `thiophene`, `imidazole`, `pyrazole`, `pyridine`, `pyrimidine` or `pyrazine`. Set `plane` to `XY`, `XZ` or `YZ` and supply either `anchor_id` or a `center` given as `[x,y,z]`. |
 | `add-hydrogen` | `anchor_id` for a single explicit bonded hydrogen. |
 | `add-hydrogens` | Fill missing hydrogens for a supported neutral singlet. |
-| `clean-2d` | Tidy the 2D sketch. Preserves the physical coordinates. |
+| `clean-2d` | Tidy an ordinary molecule's 2D sketch. Preserves the physical coordinates. Protein and DNA structures use `optimize-3d`. |
 | `optimize-3d` | Pre-optimize the geometry with Open Babel MMFF94 or UFF and report the force field used. Requires a bonded neutral singlet. |
 | `optimize-hbonds` | Restrain all explicit `hydrogen_bond` contacts during force-field pre-optimization of a neutral singlet. Optional `distance` (H···A, Å) and `angle` (D–H···A, degrees) default to 1.90 and 170. Each H needs a covalently bonded donor. |
 | `set-electronic-state` | Integer `charge` and positive integer `multiplicity`. Project saving checks the final state. |

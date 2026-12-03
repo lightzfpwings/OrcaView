@@ -223,10 +223,8 @@ class DesignPanel(DesignEditActions, QWidget):
         polymer = self.canvas.polymer_zoom
         was_polymer = self.left_views.currentWidget() is self.polymer_view
         if polymer:
-            self.polymer_view.set_structure(head.molecule, self.canvas.polymer_roles, self.canvas._strands,
-                                            self.canvas._chain_colors, self.canvas._ordinary_bonds,
-                                            self.viewport.orientation_matrix(),
-                                            fit=fit or not was_polymer)
+            self.canvas.configure_polymer_view(self.polymer_view, head.molecule, self.viewport.orientation_matrix(),
+                                               fit=fit or not was_polymer)
         elif was_polymer:
             self.polymer_view.clear()
         self.left_views.setCurrentWidget(self.polymer_view if polymer else self.canvas)

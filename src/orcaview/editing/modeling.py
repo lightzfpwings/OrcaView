@@ -1,6 +1,6 @@
 """Prepare a modeling command for one immutable editing revision."""
 
-from .commands import AddHydrogens, OptimizeCoordinates, SetSketchLayout
+from .commands import AddHydrogens, GenerateBiopolymer, OptimizeCoordinates, SetSketchLayout
 from .hydrogens import missing_hydrogens
 from .hydrogen_bonds import optimize_hydrogen_bonds
 from .optimization import clean_sketch, optimize_structure
@@ -21,3 +21,19 @@ def modeling_operation(snapshot, mode, **options):
         implicit = not (molecule.bonds or molecule.bonds_explicit)
         return OptimizeCoordinates(result.method, xyz, result.molecule.bonds if implicit else None)
     raise ValueError("Unknown modeling operation")
+
+
+def biopolymer_operation(polymer, value):
+    """Build the same editable geometry for a PDB accession or a one-letter sequence."""
+    if polymer not in ("protein", "dna") or not isinstance(value, str):
+        raise ValueError("Choose protein or DNA and enter a PDB ID or sequence.")
+    value = value.strip()
+    if value[:1].isdigit() or value.lower().startswith("pdb_"):
+        from orcaview.io.biopolymer_record import load_pdb_record
+        record = load_pdb_record(polymer, value)
+        source, value = "pdb", value.upper()
+    else:
+        from orcaview.io.biopolymer_sequence import build_sequence_record
+        record = build_sequence_record(polymer, value)
+        source = "sequence"
+    return GenerateBiopolymer(record.molecule, polymer, source, value, record.polymer_roles)

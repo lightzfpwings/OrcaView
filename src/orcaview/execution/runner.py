@@ -1,4 +1,4 @@
-"""Background execution of a single frozen ORCA job on macOS or Linux."""
+"""Background execution of a single frozen ORCA job on macOS, Linux or Windows."""
 
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -16,9 +16,10 @@ from typing import Callable, Optional, Tuple
 from ..core.provenance import ArtifactRef, new_id
 from ..core.tasks import ErrorInfo, ResourceBudget, TaskEvent
 from ..orca.input import InputSnapshot
+from ..orca.native_snapshot import NativeInputSnapshot
 from ._journal import JOURNAL, OUTPUT_LOG, recover_attempts, write_journal
-from ._process import POLL_SECONDS, group_active, terminate_group
-from ._workspace import ATTEMPT_METADATA, stage_attempt, verify_attempt_inputs
+from ._process import POLL_SECONDS, close_tree, launch, terminate_group, tree_active
+from ._workspace import ATTEMPT_METADATA, FrozenInput, stage_attempt, verify_attempt_inputs
 from .records import AttemptRecord, JobRecord
 from .traversal import OrcaPreflight, probe_orca
 
@@ -43,7 +44,7 @@ def _positive_seconds(value: float, name: str) -> None:
 @dataclass
 class _Attempt:
     record: AttemptRecord
-    snapshot: InputSnapshot
+    snapshot: FrozenInput
     executable: Optional[Path]
     cancel_requested: Event = field(default_factory=Event)
     events: list = field(default_factory=list)
@@ -64,8 +65,6 @@ class LocalOrcaRunner:
         preflight: Callable[..., OrcaPreflight] = probe_orca,
         terminate_grace_seconds: float = 0.5,
     ):
-        if os.name != "posix":
-            raise OSError("Local ORCA execution requires POSIX process groups")
         if not isinstance(budget, ResourceBudget) or not callable(preflight):
             raise ValueError("A ResourceBudget and an ORCA preflight callable are required")
         _positive_seconds(terminate_grace_seconds, "terminate_grace_seconds")
@@ -82,13 +81,13 @@ class LocalOrcaRunner:
 
     def start(
         self,
-        snapshot: InputSnapshot,
+        snapshot: FrozenInput,
         executable: Optional[Path],
         *,
         timeout_seconds: Optional[float] = None,
         job_id: Optional[str] = None,
     ) -> AttemptRecord:
-        if not isinstance(snapshot, InputSnapshot):
+        if not isinstance(snapshot, (InputSnapshot, NativeInputSnapshot)):
             raise ValueError("A frozen InputSnapshot is required")
         if timeout_seconds is not None:
             _positive_seconds(timeout_seconds, "timeout_seconds")
@@ -271,14 +270,18 @@ class LocalOrcaRunner:
             self._monitor(attempt)
         except Exception as exc:
             self._fail_worker(attempt, phase, exc)
+        finally:
+            if attempt.process is not None:
+                close_tree(attempt.process)
 
     def _check(self, attempt: _Attempt) -> Tuple[Optional[ErrorInfo], Optional[OrcaPreflight]]:
         snapshot = attempt.snapshot
-        if (snapshot.spec.cores > self.budget.processes
+        if (snapshot.requested_processes > self.budget.processes
                 or snapshot.estimated_maxcore_mb > self.budget.total_memory_mb):
             return ErrorInfo("resource_budget", "Frozen ORCA settings exceed the resource budget", False), None
-        if snapshot.spec.cores > 1 and which("mpirun") is None:
-            return ErrorInfo("mpi_missing", "Parallel ORCA requires mpirun on PATH", True), None
+        mpi = "mpiexec.exe" if os.name == "nt" else "mpirun"
+        if snapshot.requested_processes > 1 and which(mpi) is None:
+            return ErrorInfo("mpi_missing", f"Parallel ORCA requires {mpi} on PATH", True), None
         probe = self._preflight(attempt.executable)
         self._checkpoint(attempt, executable=probe.executable, tool_version=probe.version,
                          executable_fingerprint=probe.executable_fingerprint,
@@ -305,13 +308,9 @@ class LocalOrcaRunner:
             with log_path.open("xb") as log:
                 output = ArtifactRef(format="orca-output", path_hint=str(log_path))
                 attempt.record = replace(attempt.record, output=output)
-                process = subprocess.Popen(
-                    [str(executable), attempt.snapshot.main_input_path], cwd=directory, env=env,
-                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
+                process = launch([str(executable), attempt.snapshot.main_input_path], directory, log, env)
                 attempt.process = process
-        self._checkpoint(attempt, running=True, pid=process.pid, process_group=process.pid, started_at=_now())
+        self._checkpoint(attempt, running=True, pid=process.pid, process_group=process.pid if os.name == "posix" else None, started_at=_now())
         return True
 
     def _log_event(self, attempt: _Attempt) -> None:
@@ -336,7 +335,7 @@ class LocalOrcaRunner:
                     break
             attempt.cancel_requested.wait(POLL_SECONDS)
 
-        unfinished_group = code is not None and group_active(process.pid)
+        unfinished_group = code is not None and tree_active(process)
         if cancelled or timed_out or unfinished_group:
             if not terminate_group(process, self._grace):
                 self._finish(attempt, "needs_review", ErrorInfo(

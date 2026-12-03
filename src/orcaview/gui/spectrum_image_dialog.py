@@ -5,14 +5,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox
 
 from orcaview.gui.structure_image_dialog import ImageExportDialog
 from orcaview.i18n import tr
-
-
-_PLOT_SIZES = {
-    "original": (900, 550),
-    "1:1": (900, 900),
-    "4:3": (900, 675),
-    "16:9": (960, 540),
-}
+from orcaview.results.spectrum_profile import PLOT_SIZES
 
 
 class SpectrumImageDialog(ImageExportDialog):
@@ -24,7 +17,7 @@ class SpectrumImageDialog(ImageExportDialog):
         self.ratio_box = QComboBox()
         self.ratio_box.setObjectName("spectrumImageRatio")
         self.ratio_box.setAccessibleName(tr("Aspect ratio"))
-        for key in _PLOT_SIZES:
+        for key in PLOT_SIZES:
             self.ratio_box.addItem(tr("Original") if key == "original" else key, key)
         self.form.insertRow(1, tr("Aspect ratio"), self.ratio_box)
         self.grid = QCheckBox(tr("Grid lines"))
@@ -48,7 +41,7 @@ class SpectrumImageDialog(ImageExportDialog):
             old_width, old_height = self._scaled_size()
             pad_x = self.width_box.value() - old_width
             pad_y = self.height_box.value() - old_height
-        size = QSize(*_PLOT_SIZES[self.ratio_box.currentData()])
+        size = QSize(*PLOT_SIZES[self.ratio_box.currentData()])
         grid = self.grid.isChecked() if self._has_grid else None
         self.snapshot = self._snapshot_for_grid(grid, size)
         width, height = self._scaled_size()

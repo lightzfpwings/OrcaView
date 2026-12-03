@@ -28,6 +28,8 @@ def register(sub):
     pop.add_argument("--format", choices=("json", "csv"), default="json")
     nbo = commands.add_parser("nbo", help="Run OrcaView's one- and two-center natural bond orbital analysis")
     nbo.add_argument("--threshold", type=float, default=.95, help="Fraction of full occupancy (default 0.95)")
+    from orcaview.cli_orbitals import register as register_orbitals
+    register_orbitals(commands)
     for cmd in (field, surface, pop, nbo):
         cmd.add_argument("input", type=Path, help="Molden, a supported ORCA orbital binary, or a linked OrcaView project")
         cmd.add_argument("-o", "--output", type=Path, required=cmd in (field, surface))
@@ -45,16 +47,7 @@ def run(args):
         raise ValueError("Wavefunction analysis requires NumPy. Install the GUI dependencies or NumPy.") from exc
     from orcaview.io.cube_export import write_field_cube
 
-    check_output(args.input, args.output)
-    session = load_session(args.input)
-    source = orbital_source(session)
-    if source:
-        for original in linked_orbital_paths(source, args.input):
-            if original.is_file():
-                check_output(original, args.output)
-    wave = session.molden_orbitals
-    if wave is None and source and source.format in ("molden", "orca-gbw"):
-        wave = read_linked_orbitals(source, args.input)
+    _, wave = orbital_input(args.input, args.output)
     if not isinstance(wave, MoldenOrbitals):
         raise ValueError("Open a wavefunction with basis functions and orbital coefficients.")
     if args.analysis == "surface-esp":
@@ -83,3 +76,20 @@ def run(args):
         report = natural_bonds(wave, args.threshold).report()
         write_text(args.output, json.dumps(report, indent=2) + "\n")
     return 0
+
+
+def orbital_input(path, output=None):
+    """Resolve the packaged or linked source and protect every input from output overwrites."""
+    check_output(path, output)
+    session = load_session(path)
+    source = orbital_source(session)
+    if source:
+        for original in linked_orbital_paths(source, path):
+            if original.is_file():
+                check_output(original, output)
+    wave = session.molden_orbitals or session.cube_grid
+    if wave is None and source:
+        wave = read_linked_orbitals(source, path)
+    if wave is None:
+        raise ValueError("Open a Molden wavefunction, supported ORCA orbital file or Gaussian Cube.")
+    return source, wave

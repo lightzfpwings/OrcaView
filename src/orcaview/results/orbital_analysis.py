@@ -11,12 +11,7 @@ from orcaview.io.molden_orbitals import MolecularOrbital
 from orcaview.results._numeric import _check_cancel
 
 
-METHODS = {
-    "mulliken": "Mulliken", "lowdin": "Löwdin", "scpa": "Ros–Schuit (SCPA)",
-    "stout": "Stout–Politzer", "bickelhaupt": "Bickelhaupt", "nao": "Natural atomic orbitals (NAO)",
-    "hirshfeld": "Hirshfeld", "becke": "Becke",
-}
-SPACE_METHODS = ("becke", "hirshfeld")
+from .field_catalog import METHODS, SPACE_METHODS
 
 
 @lru_cache(maxsize=32)

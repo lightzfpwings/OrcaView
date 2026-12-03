@@ -7,8 +7,11 @@ from pathlib import Path
 import sys
 
 from orcaview.application.project import save_project
+from orcaview.application.polymer_sketch import has_polymer_backbone
+from orcaview.application.session import Session
+from orcaview.cli_io import check_output, load_session
 from orcaview.core.geometry import display_bonds
-from orcaview.core.models import Atom
+from orcaview.core.models import Atom, Molecule
 from orcaview.core.point_group import geometric_symmetry
 from orcaview.core.snapshots import SelectionContext
 from orcaview.core.symmetry import DEFAULT_TOLERANCE
@@ -19,7 +22,7 @@ from orcaview.editing import (
 )
 from orcaview.editing.coordinates import bond_moving_atoms
 from orcaview.editing.diagnostics import design_diagnostics
-from orcaview.editing.modeling import modeling_operation
+from orcaview.editing.modeling import biopolymer_operation, modeling_operation
 
 
 _EDIT_TYPES = {cls.kind: cls for cls in (
@@ -28,15 +31,20 @@ _EDIT_TYPES = {cls.kind: cls for cls in (
 )}
 _MODELING = {"add-hydrogens": "H", "clean-2d": "2D", "optimize-3d": "3D", "optimize-hbonds": "HB"}
 _OTHER_ACTIONS = ("select", "measure", "set-bond-length", "set-distance", "undo", "redo",
-                  "use-geometry", "diagnostics", "symmetry")
+                  "use-geometry", "diagnostics", "symmetry", "generate-biopolymer", "insert-fragment")
 
 
 def register(sub):
+    from orcaview.cli_fragments import register_fragments
+    register_fragments(sub)
     names = ", ".join(sorted((*_EDIT_TYPES, *_MODELING, *_OTHER_ACTIONS)))
     parser = sub.add_parser("design", help="Inspect or edit a structure with a sequence of JSON operations",
                             epilog="Operations: " + names + ". See docs/CLI_DESIGN.md for their arguments.")
-    parser.add_argument("input", type=Path, help="Structure, result or OrcaView project")
+    parser.add_argument("input", type=Path, nargs="?", help="Structure, result or project (default: an empty design)")
     parser.add_argument("--finite", action="store_true", help="Import a periodic input as a finite structure")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--frame", type=int, help="Begin with a one-based XYZ or ORCA result frame")
+    selection.add_argument("--log-job", help="Edit the geometry of a numbered or named ORCA output job")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--apply", action="append", metavar="JSON", help="One operation, repeat in execution order")
     source.add_argument("--script", metavar="FILE", help="Read a JSON array of operations; use - for standard input")
@@ -123,11 +131,18 @@ def _step(editor, name, params):
         operation = _bond_length(head, **values)
     elif name == "set-distance":
         operation = _set_distance(head, **values)
+    elif name == "generate-biopolymer":
+        operation = biopolymer_operation(**values)
+    elif name == "insert-fragment":
+        from orcaview.cli_fragments import load_fragment
+        operation = load_fragment(**values)
     elif name in _MODELING:
         if name == "optimize-hbonds" and values.keys() - {"distance", "angle"}:
             raise ValueError("optimize-hbonds accepts distance and angle")
         if values and name != "optimize-hbonds":
             raise ValueError(f"{name} takes no arguments")
+        if name == "clean-2d" and has_polymer_backbone(editor.document, head):
+            raise ValueError("Use optimize-3d to change the polymer geometry.")
         operation = modeling_operation(head, _MODELING[name], **values)
         if name == "clean-2d" and operation.xy == head.sketch_xy:
             return {"changed": False}
@@ -175,16 +190,19 @@ def _summary(editor):
 
 
 def run_design(args):
-    from orcaview.cli_io import load_session
-
     if args.script is not None:
+        if args.script != "-":
+            check_output(args.script, args.output)
         raw = sys.stdin.read() if args.script == "-" else Path(args.script).read_text(encoding="utf-8-sig")
         steps = _array(json.loads(raw), "Design script")
     else:
         steps = [json.loads(text) for text in args.apply or ()]
-    if args.output and args.output.resolve() == args.input.resolve() and args.input.suffix.lower() != ".json":
-        raise ValueError("Choose a project output path distinct from the input structure")
-    session = load_session(args.input, finite=args.finite)
+    if args.input and (args.frame is not None or args.input.suffix.lower() != ".json"):
+        check_output(args.input, args.output)
+    if (args.frame is not None or args.log_job is not None) and not args.input:
+        raise ValueError("Frame and job selection require an input trajectory or ORCA result")
+    session = (load_session(args.input, finite=args.finite, frame=args.frame, log_job=args.log_job) if args.input
+               else Session(Molecule("New molecule", ())))
     editor = EditorService(session.document)
     events = []
     for index, step in enumerate(steps, 1):
@@ -192,6 +210,8 @@ def run_design(args):
             raise ValueError(f"Design operation {index} requires an object with a string op")
         name = step["op"]
         try:
+            if name == "insert-fragment" and isinstance(step.get("path"), str) and step["path"] != "-":
+                check_output(step["path"], args.output)
             details = _step(editor, name, {k: v for k, v in step.items() if k != "op"})
         except (TypeError, ValueError) as exc:
             raise ValueError(f"Design operation {index} ({name}): {exc}") from exc

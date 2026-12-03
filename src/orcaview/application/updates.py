@@ -23,6 +23,7 @@ _VERSION = re.compile(r"v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:(a|b|rc)(\d{1,9}))?"
 _STAGES = {"a": 0, "b": 1, "rc": 2, None: 3}
 _SHA256 = re.compile(r"sha256:([a-fA-F0-9]{64})")
 _INVALID_METADATA = "GitHub returned invalid release information."
+_RELEASE_LIMIT = 8 * 1024 * 1024
 
 
 class UpdateError(Exception):
@@ -90,23 +91,41 @@ def _version_key(tag):
     return None
 
 
+def _release_json(data):
+    try:
+        return json.loads(data)
+    except (ValueError, RecursionError) as exc:
+        raise UpdateError(_INVALID_METADATA) from exc
+
+
+def _validated_release(release):
+    if (not isinstance(release, dict) or not isinstance(release.get("tag_name"), str)
+            or not isinstance(release.get("draft"), bool) or not isinstance(release.get("prerelease"), bool)):
+        raise UpdateError(_INVALID_METADATA)
+    return release
+
+
+def _tagged_release(tag, cancelled):
+    if _version_key(tag) is None:
+        raise UpdateError(f"Unrecognized OrcaView release tag: {tag}")
+    tag = "v" + tag.removeprefix("v")
+    data, _ = _read(f"{_API}/tags/{tag}", limit=_RELEASE_LIMIT, cancelled=cancelled, api=True)
+    release = _validated_release(_release_json(data))
+    if release["tag_name"] != tag or release["draft"]:
+        raise UpdateError(_INVALID_METADATA)
+    return release
+
+
 def _releases(cancelled):
     page = 1
     while True:
-        data, link = _read(f"{_API}?per_page=100&page={page}", limit=8 * 1024 * 1024,
+        data, link = _read(f"{_API}?per_page=100&page={page}", limit=_RELEASE_LIMIT,
                            cancelled=cancelled, api=True)
-        try:
-            releases = json.loads(data)
-        except (ValueError, RecursionError) as exc:
-            raise UpdateError(_INVALID_METADATA) from exc
+        releases = _release_json(data)
         if not isinstance(releases, list):
             raise UpdateError(_INVALID_METADATA)
         for release in releases:
-            if (not isinstance(release, dict) or not isinstance(release.get("tag_name"), str)
-                    or not isinstance(release.get("draft"), bool)
-                    or not isinstance(release.get("prerelease"), bool)):
-                raise UpdateError(_INVALID_METADATA)
-            yield release
+            yield _validated_release(release)
         next_link = re.search(r'<([^>]+)>;\s*rel="next"', link)
         if next_link is None:
             return
@@ -175,15 +194,16 @@ def _platform_asset(release, suffix, cancelled):
 
 
 def check_for_update(current_version: str, system: Optional[str] = None, machine: Optional[str] = None,
-                     *, cancelled: Optional[Callable[[], bool]] = None) -> Optional[UpdateRelease]:
-    """Find the highest eligible newer version, independent of GitHub's publication order."""
+                     *, cancelled: Optional[Callable[[], bool]] = None, tag: Optional[str] = None) -> Optional[UpdateRelease]:
+    """Find the highest eligible update or check one explicit public release tag."""
     current = _version_key(current_version)
     if current is None:
         raise UpdateError(f"Unrecognized OrcaView version: {current_version}")
     stable_channel = current[3] == _STAGES[None]
     highest = current
     newest = None
-    for release in _releases(cancelled):
+    releases = _releases(cancelled) if tag is None else (_tagged_release(tag, cancelled),)
+    for release in releases:
         if release["draft"]:
             continue
         key = _version_key(release["tag_name"])

@@ -30,6 +30,84 @@ class DisplayCommandTests(unittest.TestCase):
             result = main(list(map(str, args)))
         return result, stdout.getvalue(), stderr.getvalue()
 
+    @unittest.skipUnless(QImage, "Requires Qt offscreen renderer")
+    def test_polymer_styles_use_the_cartesian_structure_and_desktop_camera(self):
+        from PySide6.QtWidgets import QApplication
+        from orcaview.application.project import save_project
+        from orcaview.application.session import Session
+        from orcaview.core.models import Atom, Bond, Molecule
+        from orcaview.core.provenance import Provenance
+        from orcaview.gui.main_window import MainWindow
+        from orcaview.gui.structure_export import save_structure_image
+
+        atoms = tuple(Atom("C", x, y, z) for x, y, z in ((-3, 1, -1), (-1, -1, 1), (1, 1, -1), (3, 0, 2)))
+        bonds = tuple(Bond(i, i + 1) for i in range(len(atoms) - 1))
+        session = Session(Molecule("Backbone", atoms, bonds), _origin=Provenance(
+            "import", parameters=(("polymer_roles", "BBBB"),)))
+        head = session.document.head
+        session.document.publish_revision(head.ref, head.molecule, head.atom_ids, sketch_xy=((0., 0.),) * len(atoms))
+        parser = ArgumentParser()
+        cli_render.add_gui_options(parser)
+        app = QApplication.instance() or QApplication([])
+        window = MainWindow()
+        self.addCleanup(window.close)
+        with TemporaryDirectory() as temp, patch.dict(os.environ, {"ORCAVIEW_CONFIG_DIR": temp}):
+            root = Path(temp)
+            project = root / "polymer.json"
+            save_project(session, project)
+            images = []
+            camera = ("--view-along", "x", "--rotate", "y:-20")
+            for style in ("ribbon", "cartoon"):
+                path, expected = root / (style + ".png"), root / "gui.png"
+                cli_render._configure_window(window, parser.parse_args([
+                    str(project), "--polymer-style", style, "--left-zoom", "1.2", "--left-pan", "3", "5",
+                    "--pan", "20", "30", *camera]))
+                self.assertIs(window.workspace_tabs.currentWidget(), window.design_panel)
+                view = window.design_panel.polymer_view
+                view.resize(320, 240)
+                save_structure_image(view, expected, "PNG", 320, 240)
+                self.assertEqual(self.run_cli("render", project, path, "--view", style, *camera,
+                                              "--zoom", 1.2, "--pan", 3, 5, "--width", 320, "--height", 240),
+                                 (0, "", ""))
+                images.append(QImage(str(path)))
+                self.assertEqual(images[-1], QImage(str(expected)))
+                self.assertGreater(len(set(images[-1].constBits().tobytes())), 4)
+            self.assertNotEqual(*images)
+            self.assertEqual(self.run_cli("render", project, root / "detail.png", "--view", "3d", "--zoom", 8),
+                             (0, "", ""))
+        app.processEvents()
+
+    @unittest.skipUnless(QImage, "Requires Qt offscreen renderer")
+    def test_render_and_trajectory_screenshot_accept_one_based_frames(self):
+        from PySide6.QtWidgets import QApplication
+        from orcaview.gui.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        parser = ArgumentParser()
+        cli_render.add_gui_options(parser)
+        window = MainWindow()
+        self.addCleanup(window.close)
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "renamed.log"
+            source.write_text("2\nfirst\nN 0 0 0\nN 1 0 0\n2\nsecond\nO 0 0 0\nO 1 0 0\n")
+            images = []
+            for frame in (1, 2):
+                path = root / f"{frame}.png"
+                self.assertEqual(self.run_cli("render", source, path, "--frame", frame), (0, "", ""))
+                images.append(QImage(str(path)))
+            self.assertNotEqual(*images)
+            cli_render._configure_window(window, parser.parse_args([str(source), "--frame", "2", "--select", "1",
+                                                                    "--view-along", "y", "--zoom", "1.4"]))
+            dialog = window._trajectory_dialog
+            self.assertEqual(dialog.frame_number.value(), 2)
+            self.assertEqual(dialog.preview.viewport.molecule.atoms[0].element, "O")
+            self.assertEqual((dialog.preview.viewport.zoom, dialog.preview.viewport.selected), (1.4, [0]))
+            self.assertEqual(self.run_cli("render", source, root / "missing.png", "--frame", 3)[0], 2)
+            self.assertFalse((root / "missing.png").exists())
+            dialog.close()
+        app.processEvents()
+
     @unittest.skipUnless(QImage, "Requires Qt raster support")
     def test_result_frame_exports_hydrogen_bonds_as_separated_dots(self):
         from orcaview.application.project import save_project

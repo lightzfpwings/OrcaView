@@ -122,3 +122,10 @@ def sketch_annotations(document, snapshot):
         else:
             links.discard((a, b))
     return roles, tuple(sorted(links))
+
+
+def has_polymer_backbone(document, snapshot):
+    """Recognize annotated structures and older projects with identifiable polymer topology."""
+    roles, _ = sketch_annotations(document, snapshot)
+    roles = roles or topology_roles(document.molecule_with_topology(snapshot))
+    return "B" in roles or "S" in roles

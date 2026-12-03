@@ -91,6 +91,11 @@ class DesignCanvas(MoleculeEditView):
         self._label_colors = {**_LABEL_COLORS, **overrides}
         self.update()
 
+    def configure_polymer_view(self, view, molecule, orientation, *, fit):
+        """Use this sketch's classified topology with the original Cartesian coordinates."""
+        view.set_structure(molecule, self.polymer_roles, self._strands, self._chain_colors,
+                           self._ordinary_bonds, orientation, fit=fit)
+
     def cancel_gesture(self):
         self._start = self._pressed = self._drag = self._bond_tip = None
         self._fragment = self._button = self._rotation_center = None

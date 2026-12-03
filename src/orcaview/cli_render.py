@@ -29,9 +29,10 @@ def _rotation(value):
 def _view_options(parser):
     parser.add_argument("--finite", action="store_true", help="Import a periodic cell as a finite structure")
     parser.add_argument("--labels", action="store_true", help="Show element symbols and atom numbers in 3D")
+    parser.add_argument("--view-along", choices=("x", "y", "z"), help="Face a positive displayed axis before rotations")
     parser.add_argument("--rotate", type=_rotation, action="append", default=[], metavar="AXIS:DEGREES",
                         help="Rotate about a screen axis, e.g. y:-30. Repeat in the desired order")
-    parser.add_argument("--zoom", type=float, default=1, help="3D magnification, 0.3 to 4 (default: 1)")
+    parser.add_argument("--zoom", type=float, default=1, help="Magnification, 0.3 to 4, or up to 8 for a polymer view")
     parser.add_argument("--pan", type=float, nargs=2, metavar=("X", "Y"), default=(0, 0),
                         help="Shift the 3D view by logical pixels, positive right and down")
     parser.add_argument("--model", choices=MODEL_LABELS)
@@ -53,9 +54,16 @@ def add_gui_options(gui):
     gui.add_argument("--hide-panel", action="append", choices=("navigation", "inspector", "bottom"), default=[])
     gui.add_argument("--select", nargs="+", type=int, metavar="ATOM", help="Select 1-based atom numbers in the active page")
     gui.add_argument("--rotation-step", type=float, help="Set the desktop rotation button increment in degrees")
+    gui.add_argument("--polymer-style", choices=("ribbon", "cartoon"), help="Select the left protein/DNA style in Design")
+    gui.add_argument("--left-zoom", type=float, help="Frame the left polymer pane independently (0.3 to 8)")
+    gui.add_argument("--left-pan", type=float, nargs=2, metavar=("X", "Y"), help="Offset the left polymer pane in pixels")
     selected = gui.add_mutually_exclusive_group()
     selected.add_argument("--dataset", help="Open the result dataset with this ID")
     selected.add_argument("--snapshot", help="Open the result geometry with this snapshot ID")
+    selected.add_argument("--frame", type=int, help="Select a one-based XYZ or ORCA result frame")
+    selected.add_argument("--log-job", help="Open a compound ORCA output job by its number or recorded label")
+    from orcaview.cli_orbitals import add_view_options
+    add_view_options(gui)
     _view_options(gui)
 
 
@@ -63,8 +71,12 @@ def register(sub):
     parser = sub.add_parser("render", help="Export a structure image in the background (PNG, JPG, BMP, PDF)")
     parser.add_argument("input", type=Path, help="Structure, ORCA output or project")
     parser.add_argument("output", type=Path, help="Image filename; the extension selects the format")
-    parser.add_argument("--view", choices=("3d", "2d"), default="3d")
-    parser.add_argument("--snapshot", help="Export the specified project snapshot ID (default: current geometry)")
+    parser.add_argument("--view", choices=("3d", "2d", "ribbon", "cartoon"), default="3d",
+                        help="Atomic model, XY sketch, or the protein/DNA Design backbone")
+    geometry = parser.add_mutually_exclusive_group()
+    geometry.add_argument("--snapshot", help="Export the specified project snapshot ID (default: current geometry)")
+    geometry.add_argument("--frame", type=int, help="Export a one-based XYZ or ORCA result frame")
+    geometry.add_argument("--log-job", help="Use the geometry of this numbered or named ORCA output job")
     parser.add_argument("--width", type=int, default=800, help="Logical view width before resolution scaling")
     parser.add_argument("--height", type=int, default=600, help="Logical view height before resolution scaling")
     parser.add_argument("--scale", type=int, default=1, choices=range(1, 9), help="Output pixels per logical pixel")
@@ -234,8 +246,14 @@ def worker_main(argv):
             _render_structure(args)
         elif operation == "vibration":
             _render_vibration(args)
+        elif operation == "curve":
+            from orcaview.cli_curve import render_curve
+            render_curve(args)
+        elif operation == "orbital":
+            from orcaview.cli_orbital_view import render_orbital
+            render_orbital(args)
         elif operation == "spectrum":
-            from orcaview.cli_results import render_spectrum_image
+            from orcaview.cli_spectrum import render_spectrum_image
             render_spectrum_image(args)
         else:
             raise ValueError("Unknown image operation")

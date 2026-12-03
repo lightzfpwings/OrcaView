@@ -68,8 +68,13 @@ class PolymerView(MoleculeEditView):
         self.update()
 
     def fit(self):
-        self.zoom = 1.
-        self._offset = QPointF()
+        self.set_framing(1., 0., 0.)
+
+    def set_framing(self, zoom, x, y):
+        if not .3 <= zoom <= 8 or not all(map(math.isfinite, (x, y))):
+            raise ValueError("Use a polymer zoom from 0.3 to 8 and finite pan offsets")
+        self.zoom = zoom
+        self._offset = QPointF(x, y)
         self.update()
 
     def _scale(self):

@@ -19,17 +19,61 @@ def _appearance(args, store):
     return settings, colors
 
 
-def _camera(view, args):
-    from PySide6.QtCore import QPointF
-
-    if not .3 <= args.zoom <= 4 or not all(map(math.isfinite, args.pan)):
-        raise ValueError("Use a zoom from 0.3 to 4 and finite pan offsets")
+def _orient(view, args):
+    if args.view_along:
+        view.view_along(args.view_along)
     for axis, degrees in args.rotate:
         view.rotate_view(axis, degrees)
-    view.zoom = args.zoom
+
+
+def _camera(view, args, *, zoom=None):
+    from PySide6.QtCore import QPointF
+
+    zoom = args.zoom if zoom is None else zoom
+    limit = 8 if view.polymer_zoom else 4
+    if not .3 <= zoom <= limit or not all(map(math.isfinite, args.pan)):
+        raise ValueError(f"Use a zoom from 0.3 to {limit} and finite pan offsets")
+    _orient(view, args)
+    view.zoom = zoom
     view._pan = QPointF(*args.pan)
     view.labels = args.labels
     view.update()
+
+
+def _select_atoms(view, numbers, design=None):
+    indices = [n - 1 for n in numbers]
+    if (not view.molecule or len(set(indices)) != len(indices)
+            or any(i < 0 or i >= len(view.molecule.atoms) for i in indices)):
+        raise ValueError("Select distinct atom numbers present in the current geometry")
+    if design is not None and view is design.viewport:
+        design._select(indices)
+    else:
+        if len(indices) > 2:
+            raise ValueError("This viewport supports selecting up to two atoms")
+        view.selected = indices
+        view.selection_changed.emit(indices)
+        view.update()
+
+
+def _configure_trajectory(window, args, path, session, selected_result, left_options):
+    if selected_result:
+        raise ValueError("An XYZ trajectory has frames but no calculated datasets.")
+    if left_options:
+        raise ValueError("Select a trajectory frame with --frame for the Design workspace")
+    if args.frame is not None and not 1 <= args.frame <= len(session.frames):
+        raise ValueError(f"Trajectory frame must be from 1 to {len(session.frames)}")
+    if args.workspace in (None, "result"):
+        window.workspace_tabs.setCurrentWidget(window.foundation_panel)
+    dialog = window._show_trajectory(path, session)
+    if args.frame is not None:
+        dialog.frame_number.setValue(args.frame)
+    if args.window_size is not None:
+        dialog.resize(*args.window_size)
+    settings, colors = _appearance(args, window.appearance_store)
+    dialog.preview.viewport.set_appearance(settings, colors)
+    _camera(dialog.preview.viewport, args)
+    if args.select:
+        _select_atoms(dialog.preview.viewport, args.select)
 
 
 def _configure_window(window, args, *, already_open=False):
@@ -39,6 +83,14 @@ def _configure_window(window, args, *, already_open=False):
 
     page = {"input": window.input_page, "design": window.design_panel, "result": window.foundation_panel,
             "orbitals": window.orbital_panel}
+    left_options = any(v is not None for v in (args.polymer_style, args.left_pan, args.left_zoom))
+    workspace = args.workspace
+    if left_options:
+        if workspace not in (None, "design") or args.dataset or args.snapshot:
+            raise ValueError("Polymer display options require the Design workspace")
+        workspace = "design"
+    if (args.frame is not None or args.log_job is not None) and not args.input:
+        raise ValueError("Frame and job selection require an input trajectory or ORCA result")
     selected_result = args.dataset is not None or args.snapshot is not None
     if selected_result and (not args.input or args.workspace not in (None, "result")):
         raise ValueError("To select a result, open an input file in the Result workspace")
@@ -50,21 +102,17 @@ def _configure_window(window, args, *, already_open=False):
             QTimer.singleShot(0, lambda: window.open_gbw(path, lambda: _configure_window(window, args, already_open=True)))
             return
         default = None if fmt == "orca-output" else window.default_calculation
-        log_for_input = fmt == "orca-output" and args.workspace == "input"
+        log_for_input = fmt == "orca-output" and args.workspace == "input" and args.frame is None
+        preview_xyz = fmt == "xyz" and workspace in (None, "result")
+        frame = None if preview_xyz else args.frame
         session = load_session(path, finite=args.finite, calculation=default, allow_trajectory=True,
-                               log_for_input=log_for_input)
+                               log_for_input=log_for_input, frame=frame, log_job=args.log_job)
         if isinstance(session, OpenedTrajectory):
-            if selected_result:
-                raise ValueError("An XYZ trajectory has frames but no calculated datasets.")
-            if args.workspace is None:
-                window.workspace_tabs.setCurrentWidget(window.foundation_panel)
-            dialog = window._show_trajectory(path, session)
-            if args.window_size is not None:
-                dialog.resize(*args.window_size)
-            settings, colors = _appearance(args, window.appearance_store)
-            dialog.preview.viewport.set_appearance(settings, colors)
+            _configure_trajectory(window, args, path, session, selected_result, left_options)
             return
-        project = str(path) if fmt == "orcaview-project" else None
+        if preview_xyz and args.frame not in (None, 1):
+            raise ValueError("This XYZ file contains only frame 1")
+        project = str(path) if fmt == "orcaview-project" and args.frame is None else None
         if isinstance(session, LogJobChoices):
             if args.screenshot and len(session.jobs) > 1:
                 raise ValueError("Open the compound log interactively to choose an input job")
@@ -79,7 +127,8 @@ def _configure_window(window, args, *, already_open=False):
         elif log_for_input:
             window._show_native_result(path, session, show_input=True, mark_dirty=False)
         else:
-            if fmt in ("xyz", "orca-output") or session.log_report is not None or session.document.records()[1]:
+            has_results = session.log_report is not None or session.document.records()[1]
+            if args.frame is not None or fmt in ("xyz", "orca-output") or has_results:
                 window.open_result_session(session, mark_dirty=False, project_path=project, opened_path=path, message="")
             else:
                 window.session = session
@@ -95,12 +144,21 @@ def _configure_window(window, args, *, already_open=False):
             result.view_dataset(args.dataset)
         else:
             result.view_geometry(_snapshot(window.session.document, args.snapshot).ref)
-    elif args.workspace is not None:
-        if args.workspace == "orbitals":
+    elif workspace is not None:
+        if workspace == "orbitals":
             window.orbital_panel.finish_loading()
             if window.orbital_panel.wave is None:
                 raise ValueError(window.orbital_panel.status.text() or "Open a Molden wavefunction or a Cube file.")
-        window.workspace_tabs.setCurrentWidget(page[args.workspace])
+        window.workspace_tabs.setCurrentWidget(page[workspace])
+    if left_options:
+        panel = window.design_panel
+        if panel.left_views.currentWidget() is not panel.polymer_view:
+            raise ValueError("The selected structure has no recognized protein or DNA backbone")
+        if args.polymer_style is not None:
+            panel.polymer_display.setCurrentIndex(panel.polymer_display.findData(args.polymer_style))
+        panel.polymer_view.set_framing(1. if args.left_zoom is None else args.left_zoom, *(args.left_pan or (0., 0.)))
+    from orcaview.cli_orbital_view import configure_orbital_view
+    configure_orbital_view(window, args)
     if args.screenshot and window.workspace_tabs.currentWidget() is window.orbital_panel:
         window.orbital_panel.finish_for_capture()
         window.statusBar().clearMessage()
@@ -108,24 +166,15 @@ def _configure_window(window, args, *, already_open=False):
     settings, colors = _appearance(args, window.appearance_store)
     window.appearance = settings
     window.labels_action.setChecked(args.labels)
+    active = window._active_viewport()
     for view in window._viewports:
         view.set_appearance(settings, colors)
-        _camera(view, args)
+        # The design camera allows 8× for a polymer. Other workspaces retain their 4× limit.
+        zoom = min(args.zoom, 4.) if view is not active and active.polymer_zoom and not view.polymer_zoom else args.zoom
+        _camera(view, args, zoom=zoom)
     window.design_panel.canvas.set_element_colors(colors)
     if args.select:
-        indices = [n - 1 for n in args.select]
-        view = window._active_viewport()
-        if (not view.molecule or len(set(indices)) != len(indices)
-                or any(i < 0 or i >= len(view.molecule.atoms) for i in indices)):
-            raise ValueError("Select distinct atom numbers present in the current geometry")
-        if view is window.design_panel.viewport:
-            window.design_panel._select(indices)
-        else:
-            if len(indices) > 2:
-                raise ValueError("Input and Result workspaces support selecting up to two atoms")
-            view.selected = indices
-            view.selection_changed.emit(indices)
-            view.update()
+        _select_atoms(active, args.select, window.design_panel)
 
 
 def _layout(window, args):
@@ -160,6 +209,45 @@ def _snapshot(document, snapshot_id):
     raise ValueError(f"Unknown geometry snapshot: {snapshot_id}")
 
 
+def _design_export_view(args, document, snapshot, colors):
+    if (args.model or args.labels or
+            any(v is not None for v in (args.atom_scale, args.bond_scale, args.bond_distance_factor))):
+        raise ValueError("Model, sizing, bond inference and atom labels require --view 3d")
+    if args.view == "2d" and (args.view_along or args.rotate or args.zoom != 1 or any(args.pan)):
+        raise ValueError("Camera controls require the 3D, ribbon or cartoon view")
+    from orcaview.application.polymer_sketch import sketch_annotations
+    from orcaview.gui.design_canvas import DesignCanvas
+
+    view = DesignCanvas()
+    view.setMinimumSize(1, 1)
+    view.resize(args.width, args.height)
+    view.set_element_colors(colors)
+    roles, links = sketch_annotations(document, snapshot)
+    view.set_molecule(document.molecule_with_topology(snapshot, sketch=True),
+                      fit=True, independent_sketch=snapshot.sketch_xy is not None,
+                      polymer_roles=roles, backbone_links=links)
+    if args.view in ("ribbon", "cartoon"):
+        from orcaview.gui.polymer_view import PolymerView
+        from orcaview.gui.viewport import MoleculeViewport
+
+        if not view.polymer_zoom or not view.has_exportable_structure():
+            raise ValueError("The selected structure has no recognized protein or DNA backbone")
+        if args.palette or args.color_pack:
+            raise ValueError("The polymer backbone uses chain colors. Use atom palettes with --view 2d or 3d.")
+        molecule = document.molecule_with_topology(snapshot)
+        camera = MoleculeViewport()
+        camera.set_molecule(molecule)
+        _orient(camera, args)
+        polymer = PolymerView()
+        polymer.setMinimumSize(1, 1)
+        polymer.resize(view.size())
+        view.configure_polymer_view(polymer, molecule, camera.orientation_matrix(), fit=True)
+        polymer.set_style(args.view)
+        polymer.set_framing(args.zoom, *args.pan)
+        view = polymer
+    return view
+
+
 def _render_structure(args):
     from orcaview.cli_io import load_session
     from orcaview.gui.structure_export import save_structure_image, validate_structure_size
@@ -169,7 +257,7 @@ def _render_structure(args):
     height = args.height * args.scale if args.canvas_height is None else args.canvas_height
     validate_structure_size(args.width, args.height, "PDF")
     validate_structure_size(width, height, fmt, scale=args.scale)
-    session = load_session(Path(args.input), finite=args.finite)
+    session = load_session(Path(args.input), finite=args.finite, frame=args.frame, log_job=args.log_job)
     snapshot = _snapshot(session.document, args.snapshot)
     population = None
     if args.population is not None:
@@ -198,29 +286,18 @@ def _render_structure(args):
     if not snapshot.molecule.atoms:
         raise ValueError("The selected geometry contains no atoms to render")
     settings, colors = _appearance(args, AppearanceStore())
-    if args.view == "2d":
-        if (args.rotate or args.zoom != 1 or any(args.pan) or args.model or args.labels or
-                any(v is not None for v in (args.atom_scale, args.bond_scale, args.bond_distance_factor))):
-            raise ValueError("Model, 3D camera, sizing, inference and atom label options require --view 3d")
-        from orcaview.application.polymer_sketch import sketch_annotations
-        from orcaview.gui.design_canvas import DesignCanvas
-
-        view = DesignCanvas()
-        view.setMinimumSize(1, 1)
-        view.resize(args.width, args.height)
-        view.set_element_colors(colors)
-        roles, links = sketch_annotations(session.document, snapshot)
-        view.set_molecule(session.document.molecule_with_topology(snapshot, sketch=True),
-                          fit=True, independent_sketch=snapshot.sketch_xy is not None,
-                          polymer_roles=roles, backbone_links=links)
+    if args.view != "3d":
+        view = _design_export_view(args, session.document, snapshot, colors)
     else:
+        from orcaview.application.polymer_sketch import has_polymer_backbone
         from orcaview.gui.viewport import MoleculeViewport
 
-        view = MoleculeViewport()
+        polymer = args.zoom > 4 and has_polymer_backbone(session.document, snapshot)
+        view = MoleculeViewport(design_selection=polymer)
         view.setMinimumSize(1, 1)
         view.resize(args.width, args.height)
         view.set_appearance(settings, colors)
-        view.set_molecule(session.document.molecule_with_topology(snapshot))
+        view.set_molecule(session.document.molecule_with_topology(snapshot), polymer_zoom=polymer)
         view.population_map = population
         _camera(view, args)
     save_structure_image(view, args.output, fmt, width, height, transparent=args.transparent, scale=args.scale)

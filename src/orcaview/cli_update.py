@@ -17,12 +17,14 @@ from orcaview.application.updates import UpdateError, check_for_update
 def register(sub):
     update = sub.add_parser("update", help="Check for or install an official OrcaView update")
     commands = update.add_subparsers(dest="update_action", required=True)
-    commands.add_parser("check", help="Report the newest eligible release and verified asset as JSON")
+    check = commands.add_parser("check", help="Report the eligible release and verified asset as JSON")
     download = commands.add_parser("download", help="Download and verify the current platform's package")
     download.add_argument("directory", type=Path)
     install = commands.add_parser("install", help="Install the verified application into a selected directory")
     install.add_argument("directory", type=Path)
     replace = commands.add_parser("replace-current", help="Replace this entire installation folder without reopening it")
+    for command in (check, download, install, replace):
+        command.add_argument("--tag", help="Check a specific GitHub release tag that is newer than this installation")
     for command in (install, replace):
         command.add_argument("--archive", type=Path,
                              help="Reuse a local package after checking it against the official release metadata")
@@ -48,8 +50,10 @@ def _install(asset, archive, action, target):
 
 def _update(args):
     action = args.update_action
-    release = check_for_update(__version__)
+    release = check_for_update(__version__, tag=args.tag)
     if release is None:
+        if args.tag is not None:
+            raise ValueError("The specified release is not a newer update on this installation's channel.")
         return {"status": "current", "installed_version": __version__}
     if action == "check":
         return {"status": "available", "installed_version": __version__, **asdict(release)}

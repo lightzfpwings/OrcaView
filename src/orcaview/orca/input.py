@@ -215,6 +215,10 @@ class InputSnapshot(Versioned):
         return self.input_bytes.decode(self.encoding)
 
     @property
+    def requested_processes(self) -> int:
+        return self.spec.cores
+
+    @property
     def estimated_maxcore_mb(self) -> int:
         """The largest configured module MaxCore multiplied by nprocs, in MB."""
         return self.spec.cores * self.spec.peak_maxcore_per_process

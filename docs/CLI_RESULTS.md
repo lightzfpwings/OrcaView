@@ -77,12 +77,61 @@ orcaview spectrum Examples/water-raman.out --table ir --format png --shape pseud
 | `table` | All printed table columns and rows as CSV. Supports frequency lists, NMR shieldings and couplings as well as IR, Raman and optical spectra. |
 | `sticks` | Positions and signed strengths as CSV. For NMR shielding, the second column counts nuclei at each position. |
 | `curve` | Sampled and broadened curve as CSV. |
-| `png` | The desktop spectrum figure, drawn offscreen at 1800 × 1100 pixels. A filename ending in `.png` also selects this format. |
+| `png`, `jpg`, `jpeg`, `bmp`, `pdf` | The desktop figure, drawn offscreen. The output filename extension selects the format. The default is 1800 × 1100 pixels. PDF retains vector geometry. |
 
 IR, Raman, UV–visible, CD and NMR shielding tables support sticks, curves and PNG. Optical axes accept `nm`, `eV` or `cm-1`. The vibrational unit is `cm-1`. FWHM uses the active axis unit. Adjust the shape with `--shape gaussian|lorentzian|pseudo-voigt`, the pseudo-Voigt Lorentzian fraction with `--mix 0…1`, and the sampling grid with `--points`. Narrow peaks gain extra local samples where needed. `--normalize` scales the curve by the largest absolute value in the selected range.
 
 NMR plots show one element at a time. The default is H when present. Each printed site contributes one count, summed at identical positions. By default the figure shows absolute shielding σ in ppm with 0.05 ppm Lorentzian broadening. Supply `--reference-ppm` to plot δ = σref − σ on a decreasing axis. Use a reference for the same element and calculation method. The 32.115 ppm example uses TMS calculated with HF/def2-SVP. The curve represents uncoupled sites. A J table exports directly to a signed chart in Hz with `--format png` or to the original pairs with `--format table`. [ORCA NMR manual](https://www.faccts.de/docs/orca/6.1/manual/contents/spectroscopyproperties/nmr.html)
 
-The PNG accepts `--layers both|curve|sticks`, `--grid` or `--no-grid`, `--reverse` or `--no-reverse`, `--color '#RRGGBB'` and `--stroke-width` from 0.5 to 6. The direction defaults to decreasing wavenumber for IR. The raw stick CSV retains the printed intensities with every appearance setting.
+The plots accept `--layers both|curve|sticks`, `--grid` or `--no-grid`, `--reverse` or `--no-reverse`, `--color '#RRGGBB'` and `--stroke-width` from 0.5 to 6. The direction defaults to decreasing wavenumber for IR. The raw stick CSV retains the printed intensities with every appearance setting.
 
 JSON and CSV/TSV commands run without Qt. PNG export requires the optional Qt offscreen renderer. Successful file exports are quiet. Commands report invalid input or a failed export on standard error with a nonzero exit status.
+
+
+## Compound jobs, frames and reaction paths
+
+Use `results FILE --jobs` to list echoed input settings and printed job labels. Pass the displayed label, such as `--log-job "Job 2"`, to restrict property series, spectra and reaction paths. File-level termination status and source line numbers refer to the original log. The main input of a compound calculation may have its own entry.
+
+`--frames` lists XYZ frames in file order. For an ORCA result it lists coordinate-bearing optimization evaluations, IRC steps and NEB images, including verified frames from companion files. Frame numbers start at one and remain stable when filtering by job. An energy point without coordinates still appears in its curve. Select it in the path data to see its energy and evidence. Select a numbered frame with `--frame N` to obtain coordinates or use it with the project, preview and render commands. A saved geometry revision can also be exported with `--geometry N --format xyz`.
+
+```sh
+orcaview results compound.out --jobs
+orcaview results compound.out --log-job "Job 2" --properties --format csv -o job2.csv
+orcaview results reaction.out --irc --format csv -o irc.csv
+orcaview results band.NEB.log --neb -o paths.json
+orcaview results trajectory.allxyz --frames
+orcaview results reaction.out --frames --format csv -o frames.csv
+orcaview results reaction.out --frame 3 --format xyz -o step.xyz
+orcaview curve optimization.out energies.pdf --kind optimization --relative --point 2
+orcaview curve band.NEB.log iteration.png --kind neb --run 2 --no-relative
+```
+
+`curve` draws the desktop optimization, IRC and NEB plots. Choose a run when the report contains several. A selected point is a one-based row in the curve table. Optimization uses Eh or relative mEh. NEB uses relative kcal/mol or absolute Eh. IRC uses absolute Eh and signed path steps. The image accepts `--width`, `--height`, `--scale` and a PNG, JPG, BMP or PDF output filename.
+
+## Spectrum image layout
+
+Select the desktop plot aspect ratio with `--ratio original|1:1|4:3|16:9`. `--scale` takes a whole number from 1 to 8. `--canvas-width` and `--canvas-height` center the scaled plot with padding or cropping. Use `--transparent` for PNG or PDF. A frequency table without intensities can export a mode-position plot.
+
+```sh
+orcaview spectrum water.out --table ir --ratio 16:9 --scale 2 --transparent -o infrared.pdf
+orcaview spectrum compound.out --log-job "Job 2" --table 1 -o spectrum.png
+```
+
+## Orbital inventory, composition and rendering
+
+`wavefunction orbitals` lists ORCA's zero-based orbital numbers within each spin, occupations, energies when available, and canonical HOMO/LUMO labels. For a Cube it lists field identifiers and value ranges. Linked files reopened through a project use the recorded content digest.
+
+```sh
+orcaview wavefunction orbitals OH.molden.input --spin beta --format csv
+orcaview wavefunction orbitals OH.molden.input --orbital-set natural
+orcaview wavefunction composition OH.molden.input --orbital HOMO --spin beta --method lowdin --group-by both
+orcaview wavefunction composition water-homo.cube --field-id 4 --amplitude --method becke
+orcaview wavefunction render OH.molden.input beta.png --orbital HOMO --spin beta --surface-quality fine --rotate y:20
+orcaview wavefunction render formaldehyde.molden.input bond.pdf --nbo 3
+orcaview wavefunction render formaldehyde.molden.input potential.png --surface-esp --isovalue .001 --color-limit .05
+orcaview gui OH.molden.input --workspace orbitals --spin beta --orbital HOMO --isovalue .05 --screenshot panel.png
+```
+
+Coefficient-based decompositions include Mulliken, Löwdin, SCPA, Stout–Politzer, Bickelhaupt and NAO. Group percentages by `atom`, `angular` or `both`. Becke and Hirshfeld partition in real space by atom. Cube grids require explicit `--amplitude` confirmation for an orbital decomposition. Density-derived natural orbitals require a complete density orbital set. An exported scalar Cube from `wavefunction field` can be passed to `wavefunction render`. For an ESP-colored surface use `--surface-esp`. The grid spacing, padding, density isovalue and potential scale match the standalone PLY calculation.
+
+Surface exports support the desktop's quality presets, phase-pair names or two custom hex colors, camera orientation, zoom, pan, model appearance, canvas size, scaling and transparent PNG/PDF. The same orbital, spin, field, quality and phase selections can initialize the Orbitals workspace.

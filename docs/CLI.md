@@ -1,6 +1,15 @@
 # OrcaView 命令行与批处理
 
-以下命令适用于 OrcaView 0.1.0a91。在仓库的虚拟环境中使用 `orcaview`，Linux 便携包使用解压目录中的 `./OrcaView`，macOS 应用使用 `/path/to/OrcaView.app/Contents/MacOS/OrcaView`，Windows 便携包使用 `OrcaView.exe`。运行 `orcaview --help` 查看入口，子命令均支持 `--help`。
+以下命令适用于 OrcaView 0.1.0a97。运行 `orcaview --help` 查看入口，子命令均支持 `--help`。
+
+| 安装方式 | 命令入口 |
+| --- | --- |
+| Python 安装 | `orcaview --help` 或 `python -m orcaview --help` |
+| macOS Apple Silicon | `/Applications/OrcaView.app/Contents/MacOS/OrcaView --help` |
+| Linux x86-64 | 在解压目录运行 `./OrcaView --help` |
+| Windows x64 | 在 PowerShell 中运行 `& '.\OrcaView.exe' --help \| Out-Host` |
+
+以下示例统一使用 `orcaview`，运行时换成你的入口。Windows 便携程序同时承担图形启动器，交互式 PowerShell 可把输出接入管道以等待进程，例如 `& '.\OrcaView.exe' resources | ConvertFrom-Json`。批处理程序可直接以子进程运行 `OrcaView.exe`，等待退出并读取标准输出与退出码。[PowerShell 进程等待说明](https://learn.microsoft.com/powershell/module/Microsoft.PowerShell.Management/Start-Process)
 
 ## 新任务的核数和内存
 
@@ -32,17 +41,25 @@
 | 应用编辑过的输入并规范化 | `preview water.xyz --edit-input edited.inp -o normalized.inp` |
 | 将同一份编辑保存为项目 | `project water.xyz --edit-input edited.inp -o edited.oview.json` |
 | 读写独立原生 ORCA 输入、通过管道编辑 | `native-input job.inp`、`native-input - -o edited.inp`，保留 UTF-8 BOM 与原始换行 |
-| 结构设计、选区、键长、补氢、二维整理、三维优化、恢复历史 | `design INPUT --script steps.json -o edited.oview.json`，详见[设计命令](CLI_DESIGN.md) |
+| 结构设计、选区、键长、补氢、二维整理、三维优化、恢复历史和片段传递 | `design INPUT --script steps.json -o edited.oview.json`、`fragment export`、`fragment import`。[设计命令](CLI_DESIGN.md) |
 | 计算方法、可用计算参数和手册 | `methods`、`methods B3LYP --blocks`、`manual MaxIter` |
-| 运行本地 POSIX 作业、查询执行记录 | `run opt.oview.json --orca /absolute/path/to/orca --workdir attempts`、`attempts attempts` |
-| 浏览计算摘要、历史帧、原子数据、结果与出处 | `inspect job.out --job OPT`、`results job.out --all`，详见[结果和光谱命令](CLI_RESULTS.md) |
-| 查看或导出光谱 | `spectrum job.out` 先列出谱表，再用 `--table 1 --format curve -o curve.csv` 或 `--format png -o plot.png` |
+| 运行本地作业、查询执行记录和产物 | `run opt.oview.json --orca /absolute/path/to/orca --workdir attempts`、`attempts attempts --id ID --artifacts` |
+| 浏览摘要、复合作业、结果帧、反应路径、原子数据和出处 | `inspect job.out --job OPT`、`results job.out --jobs`、`results job.out --frames`、`results job.out --irc`、`results job.out --neb`。[结果和光谱命令](CLI_RESULTS.md) |
+| 导出优化、IRC 或 NEB 曲线 | `curve job.out path.pdf --kind irc` |
+| 查看或导出光谱 | `spectrum job.out` 先列出谱表，再用 `--table 1 --format curve -o curve.csv` 或 `--table 1 --format pdf -o plot.pdf` |
+| 导出结构、骨架图、轨道图或振动 | `render FILE IMAGE`、`render FILE IMAGE --view ribbon`、`wavefunction render FILE IMAGE`、`vibration FILE MOVIE --mode NUMBER` |
 | 在桌面打开指定文件或静默截取工作区 | `gui water.xyz --workspace design`、`gui water.xyz --workspace input --screenshot window.png` |
 | 更改元素配色、模型、原子尺寸、键粗细、成键距离 | `settings appearance` 与 `render`，见下文 |
 | 语言、语言包目录 | `settings language --directory /path/to/language-packs --locale zh-Hans` |
-| 检查更新、下载、安装或替换当前安装 | `update check`、`update download DIR`、`update install DIR`、`update replace-current`。替换后原安装路径中只有新版文件，请将项目另存到安装目录以外。便携版替换当前运行目录时返回后台安装状态及错误日志位置。 |
+| 检查更新、下载、安装或替换当前安装 | `update check`、`update download DIR`、`update install DIR`、`update replace-current`。便携版替换当前运行目录时返回后台安装状态及错误日志位置。可以用 `--tag` 直接查找一个更高的官方发布版本。 |
 
 只有显式加上 `--finite` 才会将周期性输入作为有限结构导入。读取项目时沿用保存的计算设置，命令行传入的选项覆盖相应字段。可使用 `--reset-calculation` 从默认值开始，`--clear-blocks` 清除已保存的输入块覆盖项。运行计算按作业建立独立目录，可用 `--timeout` 限时或 Ctrl-C 取消。
+
+`preview`、`project` 和 `run` 可用 `--frame 2` 选择多帧 XYZ 的第二帧，用 `--log-job` 选择复合日志中的具体作业。用 `attempts WORKDIR` 查找作业 ID，在另一个终端运行 `attempts WORKDIR --cancel ID` 可请求取消正在运行的作业。运行需要另行安装适用于本机的 ORCA。Windows 将 `--orca` 指向 `orca.exe` 的绝对路径。多核作业还需要按 ORCA 要求配置本机并行运行环境。
+
+`native-input job.out --from-log --log-job 2 -o recovered.inp` 可导出单个作业的回显输入。`run recovered.inp --native --orca /absolute/path/to/orca --workdir attempts` 按原生单作业输入运行。`--companion FILE` 可用多次，例如指定被本作业读取的 XYZ 或 GBW。暂存时按文件名复制到作业目录。`--cores` 和 `--maxcore` 可限制允许通过的静态设置。动态 Compound、多作业原生脚本和外部包含需要交给 ORCA 直接执行。
+
+拖拽、点选、动画播放和对话框属于窗口交互。批处理中用帧号、原子编号、相机参数、结构编辑命令及导出文件获得对应结果。用 `gui` 从终端打开交互视图。
 
 `--edit-input` 接受一个含内嵌 `* xyz` 坐标段的单任务输入，传 `-` 可从标准输入读取。桌面预览和 `preview`、`project`、`run` 使用相同的解析器。程序先应用文本，再应用单独传入的参数，例如 `--cores 8`。未声明的核数和内存采用新任务默认值。格式化会统一空格、块缩进和坐标小数位，自定义注释集中在文件开头。无法映射到参数面板的指令会报告错误，独立原生输入编辑器可保存这类文本。
 
@@ -57,6 +74,8 @@ orcaview settings appearance --model ball-and-stick --atom-scale 1.2 --bond-scal
 orcaview settings appearance --import-palette color-packs/contrast.json
 orcaview render water.xyz water.png --model space-filling --rotate y:30 --width 800 --height 600 --scale 2
 orcaview render water.oview.json sketch.pdf --view 2d --color-pack color-packs/contrast.json
+orcaview render protein.pdb ribbon.png --view ribbon --view-along x --rotate y:32
+orcaview render duplex.pdb cartoon.png --view cartoon --rotate z:25
 orcaview settings appearance --reset
 ```
 
@@ -77,6 +96,17 @@ done
 
 数据命令向标准输出写 UTF-8 文本、JSON 或 CSV。批处理可根据退出状态判断本次命令是否完成；图片导出失败不会以成功状态返回。
 
+## 在 Windows 批量出图
+
+```powershell
+$orcaView = 'C:\Apps\OrcaView\OrcaView.exe'
+New-Item -ItemType Directory -Force images | Out-Null
+Get-ChildItem -File -Filter '*.xyz' | ForEach-Object {
+    & $orcaView render $_.FullName (Join-Path images ($_.BaseName + '.png')) --model wireframe | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "OrcaView failed for $($_.Name)" }
+}
+```
+
 ## 后续开发约定
 
 新增桌面操作或设置时，同时提供命令行入口，复用同一套数据、校验、默认值和绘图实现。回归测试应分别覆盖纯数据操作、无桌面时跳过交互显示，以及通过实际离屏后端生成文件。
@@ -91,6 +121,9 @@ orcaview wavefunction field lol examples/orbitals/formaldehyde.molden.input -o l
 orcaview wavefunction field spin-density examples/orbitals/OH.molden.input -o oh-spin.cube
 orcaview wavefunction populations examples/orbitals/OH.molden.input --method lowdin --format csv -o hydroxyl.csv
 orcaview wavefunction nbo examples/orbitals/formaldehyde.molden.input --threshold 0.95 -o formaldehyde-nbo.json
+orcaview wavefunction orbitals examples/orbitals/OH.molden.input --orbital-set natural
+orcaview wavefunction composition examples/orbitals/OH.molden.input --spin beta --orbital HOMO --method lowdin
+orcaview wavefunction render examples/orbitals/OH.molden.input orbital.png --spin beta --orbital HOMO
 ```
 
 `field` 也接受 `density`，网格间距与外延以 Å 计。原子布居方法还包括 `mulliken` 和 `npa`。原子编号从 1 开始，自旋布居为 α 与 β 电子数之差。NBO 的阈值表示该自旋通道满占据的比例。完整正则轨道能量可用于估算供受体 E(2)。[计算方法、输入要求与甲醛数值对照](ORBITALS.md#wavefunction-analysis)

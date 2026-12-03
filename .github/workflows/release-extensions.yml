@@ -110,6 +110,15 @@ jobs:
       - name: Check the packaged application, extensions and exported media
         shell: bash
         run: python packaging/check_release_extensions.py assets "$RELEASE_TAG"
+      - uses: actions/setup-go@v5
+        if: hashFiles('packaging/check_cli.py') != ''
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Exercise the native packaged CLI
+        if: hashFiles('packaging/check_cli.py') != ''
+        shell: bash
+        run: python packaging/check_cli.py assets "$RELEASE_TAG"
       - name: Get the interaction tests from the workflow revision for a manual recheck
         if: github.event_name == 'workflow_dispatch' && hashFiles('tests/test_design_targets.py') != ''
         uses: actions/checkout@v4

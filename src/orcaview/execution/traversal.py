@@ -12,7 +12,7 @@ from typing import BinaryIO, Optional
 from orcaview.core._validation import Versioned, finite_number
 from orcaview.core.tasks import ErrorInfo
 
-from ._process import group_active, terminate_group
+from ._process import close_tree, launch, terminate_group, tree_active
 
 
 TRAVERSAL_VERSION = "0.1.2"
@@ -69,43 +69,29 @@ def probe_orca(
         return _failure(path, "orca_not_found", f"The ORCA executable was not found: {path}")
     except (OSError, RuntimeError, ValueError) as exc:
         return _failure(path, "orca_path_unavailable", f"Could not verify the ORCA executable {path}: {exc}")
-    if os.name != "posix":
-        return _failure(path, "orca_platform_unsupported", "Local ORCA execution requires POSIX process groups")
-
     try:
         with tempfile.TemporaryDirectory(prefix="orcaview-orca-probe-") as directory:
             with tempfile.TemporaryFile(dir=directory) as output_file:
-                process = subprocess.Popen(
-                    [str(path), "--version"],
-                    cwd=directory,
-                    stdin=subprocess.DEVNULL,
-                    stdout=output_file,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-                timed_out = False
+                process = launch([str(path), "--version"], directory, output_file)
                 try:
-                    return_code = process.wait(timeout=timeout)
-                except subprocess.TimeoutExpired:
-                    timed_out = True
-                    return_code = None
-                if timed_out or group_active(process.pid):
-                    stopped = terminate_group(process, _VERSION_STOP_GRACE)
+                    try:
+                        return_code = process.wait(timeout=timeout)
+                    except subprocess.TimeoutExpired:
+                        return_code = None
+                    if return_code is None or tree_active(process):
+                        stopped = terminate_group(process, _VERSION_STOP_GRACE)
+                        output = _read_output(output_file)
+                        if not stopped:
+                            return _failure(path, "orca_version_stop_unconfirmed",
+                                            "Could not confirm that the version probe process tree stopped",
+                                            output, retryable=False)
+                        if return_code is None:
+                            return _failure(path, "orca_version_timeout", "The ORCA version probe timed out", output)
+                        return _failure(path, "orca_version_child_remaining",
+                                        "Child processes remained active after the version probe exited", output)
                     output = _read_output(output_file)
-                    if not stopped:
-                        return _failure(
-                            path, "orca_version_stop_unconfirmed", "Could not confirm that the version probe process group stopped",
-                            output, retryable=False,
-                        )
-                    if timed_out:
-                        return _failure(path, "orca_version_timeout", "The ORCA version probe timed out", output)
-                    return _failure(
-                        path,
-                        "orca_version_child_remaining",
-                        "Child processes remained active after the version probe exited",
-                        output,
-                    )
-                output = _read_output(output_file)
+                finally:
+                    close_tree(process)
     except (OSError, ValueError) as exc:
         return _failure(path, "orca_version_probe_failed", f"The ORCA version probe failed: {exc}")
 
@@ -126,7 +112,8 @@ def _fingerprint(info: os.stat_result) -> ExecutableFingerprint:
 
 
 def _read_output(output_file: BinaryIO) -> Optional[str]:
-    content = os.pread(output_file.fileno(), _VERSION_OUTPUT_LIMIT, 0)
+    output_file.seek(0)
+    content = output_file.read(_VERSION_OUTPUT_LIMIT)
     return content.decode("utf-8", errors="replace").strip() or None
 
 

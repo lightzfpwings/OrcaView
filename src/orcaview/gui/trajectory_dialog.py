@@ -1,7 +1,5 @@
 """Read-only molecular previews for XYZ trajectories and optimization results."""
 
-from dataclasses import dataclass
-
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget,
@@ -12,31 +10,7 @@ from orcaview.gui.view_controls import axis_view_controls
 from orcaview.gui.viewport import MoleculeViewport
 from orcaview.core.provenance import ArtifactRef, Provenance
 from orcaview.i18n import tr
-from orcaview.io.structure_record import StructureRecord
-
-
-@dataclass(frozen=True)
-class FrameSelection:
-    record: StructureRecord
-    provenance: Provenance
-    job: str = ""
-
-
-def result_frame_selection(molecule, frame, report_source, energy_line, job, *, energy_source=None):
-    """Retain the exact coordinate source and the associated energy observation."""
-    coordinate_source = frame.trajectory_source or report_source
-    if coordinate_source is None:
-        return None
-    energy_source = energy_source or report_source
-    parents = tuple(dict.fromkeys(source for source in (coordinate_source, energy_source, report_source)
-                                  if source is not None))
-    location = (("geometry_line", str(frame.geometry_line)) if frame.geometry_line is not None
-                else ("trajectory_frame", str(frame.trajectory_frame)))
-    parameters = [location, ("energy_line", str(energy_line))]
-    if job:
-        parameters.append(("job", job))
-    origin = Provenance("trajectory-frame", parents=parents, parameters=tuple(parameters))
-    return FrameSelection(StructureRecord(molecule), origin, job)
+from orcaview.application.result_frames import FrameSelection, result_frame_selection
 
 
 class FramePreview(QWidget):

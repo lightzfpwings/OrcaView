@@ -1,17 +1,13 @@
 """Read scientific results and export spectra without an interactive desktop."""
 
-import argparse
 import csv
 from dataclasses import asdict
 from io import StringIO
 import json
 from pathlib import Path
-import re
 
 from orcaview.gui.result_display import log_property_series, source_label
-from orcaview.results.nmr import coupling_pairs, default_shape, plot_source
 from orcaview.results.optimization import optimization_runs
-from orcaview.results.spectrum_profile import PlotProfile, PlotStyle, spectrum_csv
 
 
 def register(sub):
@@ -22,40 +18,25 @@ def register(sub):
     select.add_argument("--dataset", metavar="SELECTOR", help="Dataset number, ID or unique kind")
     select.add_argument("--properties", action="store_true", help="All printed calculation properties")
     select.add_argument("--property", metavar="SERIES", help="Property series number or unique label")
+    select.add_argument("--jobs", action="store_true", help="List printed job labels and available input settings")
+    select.add_argument("--frames", action="store_true", help="List coordinate-bearing XYZ, optimization, IRC or NEB frames")
+    select.add_argument("--frame", type=int, help="Export a one-based entry from --frames")
+    select.add_argument("--irc", action="store_true", help="Export signed IRC steps, energies and available coordinates")
+    select.add_argument("--neb", action="store_true", help="Export NEB images, iterations and refined transition states")
+    results.add_argument("--log-job", help="Limit reported observations to the printed job number or label")
     select.add_argument("--optimization", action="store_true", help="Printed geometry optimization steps and energies")
     select.add_argument("--normal-modes", action="store_true", help="Vibrational frequencies, reference atoms and displacement vectors")
     select.add_argument("--evidence", action="store_true", help="Recorded sources, paths and checksums")
     select.add_argument("--all", action="store_true", help="Full JSON with all snapshots, datasets and log tables")
-    results.add_argument("--format", choices=("json", "csv", "tsv"), default="json")
+    results.add_argument("--format", choices=("json", "csv", "tsv", "xyz"), default="json")
     results.add_argument("-o", "--output", type=Path, help="Write to a file (default: standard output)")
     results.add_argument("--finite", action="store_true", help="Use the finite structure of a periodic input")
     results.set_defaults(handler=_results)
 
-    spectrum = sub.add_parser("spectrum", help="List spectra or export a printed table, sticks, curve or PNG")
-    spectrum.add_argument("input", type=Path, help="ORCA log or OrcaView project containing a log")
-    spectrum.add_argument("--table", metavar="NUMBER_OR_KIND", help="One-based table number, unique kind or title")
-    spectrum.add_argument("--format", choices=("table", "sticks", "curve", "png"),
-                          help="CSV table, printed sticks, sampled curve, or offscreen PNG")
-    spectrum.add_argument("-o", "--output", type=Path, help="Output path (required for PNG)")
-    spectrum.add_argument("--unit", choices=("nm", "eV", "cm-1", "cm⁻¹", "ppm"))
-    spectrum.add_argument("--element", help="Element for an NMR plot (defaults to H when present)")
-    spectrum.add_argument("--reference-ppm", type=float, help="Reference shielding for that element, for δ = σref − σ")
-    spectrum.add_argument("--shape", choices=("gaussian", "lorentzian", "pseudo-voigt"),
-                          help="Line shape (NMR defaults to Lorentzian, other spectra to Gaussian)")
-    spectrum.add_argument("--fwhm", type=float, help="Full width at half maximum in the selected axis unit")
-    spectrum.add_argument("--mix", type=float, default=.5, help="Lorentzian fraction for pseudo-Voigt (0–1)")
-    spectrum.add_argument("--points", type=int, default=1201, help="Base sampling grid (2–20001)")
-    spectrum.add_argument("--range", nargs=2, type=float, metavar=("LOW", "HIGH"),
-                          help="Set the x-axis limits in the selected unit")
-    spectrum.add_argument("--normalize", action="store_true", help="Normalize by the largest absolute curve height")
-    spectrum.add_argument("--reverse", action=argparse.BooleanOptionalAction, default=None,
-                          help="Reverse the plotted x-axis (default follows spectrum type)")
-    spectrum.add_argument("--grid", action=argparse.BooleanOptionalAction, default=True)
-    spectrum.add_argument("--layers", choices=("both", "curve", "sticks"), default="both")
-    spectrum.add_argument("--color", default=PlotStyle.color, help="Curve color in #RRGGBB")
-    spectrum.add_argument("--stroke-width", type=float, default=PlotStyle.stroke_width,
-                          help="Curve width in logical pixels (0.5–6)")
-    spectrum.set_defaults(handler=_spectrum)
+    from orcaview.cli_curve import register as register_curve
+    from orcaview.cli_spectrum import register as register_spectrum
+    register_curve(sub)
+    register_spectrum(sub)
 
 
 def _pick(items, selector, keys, name):
@@ -109,6 +90,16 @@ def _evidence(report, snapshots, datasets):
     sources = {}
     if report:
         sources[report.source.artifact_id] = report.source
+        for frame in report.optimization_frames:
+            if frame.trajectory_source:
+                sources[frame.trajectory_source.artifact_id] = frame.trajectory_source
+        for path in (*report.irc_paths, *report.neb_paths):
+            iteration = getattr(path, "iteration_source", None)
+            if iteration:
+                sources[iteration.artifact_id] = iteration
+            for point in path.points:
+                if point.trajectory_source:
+                    sources[point.trajectory_source.artifact_id] = point.trajectory_source
     for record in (*snapshots, *datasets):
         for source in record.provenance.parents:
             sources[source.artifact_id] = source
@@ -132,6 +123,10 @@ def _inventory(snapshots, datasets, report, series):
         "spectra": _spectrum_entries(report),
         "optimizations": [{"number": n, "job": run.job, "points": len(run.points)}
                           for n, run in enumerate(optimization_runs(report), 1)],
+        "irc_paths": [{"number": n, "job": p.job, "points": len(p.points), "complete": p.complete}
+                      for n, p in enumerate(report.irc_paths, 1)] if report else [],
+        "neb_paths": [{"number": n, "job": p.job, "kind": p.kind, "iteration": p.iteration, "points": len(p.points)}
+                      for n, p in enumerate(report.neb_paths, 1)] if report else [],
         "normal_mode_groups": [{"number": n, "title": group.title, "source_line": group.source_line,
                                 "modes": len(group.modes), "atoms": len(group.atoms)}
                                for n, group in enumerate(report.normal_modes, 1)] if report else [],
@@ -161,20 +156,75 @@ def _atomic_table(snapshot, dataset=None):
 
 
 def _results(args):
-    from orcaview.cli_io import check_output, load_session, write_text
+    from orcaview.cli_io import check_output, choose_log_job, load_session, write_text
+    from orcaview.application.structure_import import OpenedTrajectory
+    from orcaview.cli_result_paths import (
+        atoms_table, dict_table, frame_output, frames_inventory, paths_output, report_jobs, scope_report,
+    )
+    from orcaview.io.xyz import write_xyz
 
     check_output(args.input, args.output)
-    session = load_session(args.input, finite=args.finite)
-    snapshots, datasets = session.document.records()
-    report = session.log_report
+    session = load_session(args.input, finite=args.finite, allow_trajectory=True)
+    trajectory = isinstance(session, OpenedTrajectory)
+    snapshots, datasets = ((), ()) if trajectory else session.document.records()
+    report = None if trajectory else session.log_report
+    whole_report = report
+    selected_job = None
+    if report and args.output:
+        for source in _evidence(report, snapshots, datasets):
+            if source["path_hint"] and Path(source["path_hint"]).is_file():
+                check_output(source["path_hint"], args.output)
+    if args.log_job is not None:
+        jobs = report_jobs(report)
+        selected_job = choose_log_job(jobs, args.log_job, lambda label: label)
+        report = scope_report(report, args.log_job)
+        if len(jobs) > 1:
+            if args.geometry is not None or args.dataset is not None:
+                session = load_session(args.input, finite=args.finite, log_job=selected_job)
+                snapshots, datasets = session.document.records()
+            else:
+                snapshots, datasets = (), ()
     # A standalone log's empty draft is a storage container, not a measured geometry.
     if report and len(snapshots) == 1 and not snapshots[0].atom_ids:
         snapshots = ()
     series = log_property_series(report) if report else ()
     table = None
-    if args.geometry is not None:
+    molecule = None
+    if args.frame is not None or (trajectory and args.geometry is not None):
+        try:
+            number = args.frame if args.frame is not None else int(args.geometry)
+        except ValueError as exc:
+            raise ValueError("Select an XYZ frame by its one-based number.") from exc
+        molecule, payload = frame_output(session, number, selected_job)
+        payload["molecule"] = asdict(molecule)
+        table = atoms_table(molecule)
+    elif args.frames:
+        payload = frames_inventory(session, whole_report, selected_job)
+        table = dict_table(payload)
+    elif args.jobs:
+        payload = []
+        for number, label in enumerate(report_jobs(report), 1):
+            spec = report.settings_for_job(label)
+            payload.append(dict(number=number, job=label, input_line=spec.line if spec else None,
+                                charge=spec.charge if spec else None, multiplicity=spec.multiplicity if spec else None,
+                                native_input_available=bool(spec)))
+        table = dict_table(payload)
+    elif args.irc or args.neb:
+        payload, rows = paths_output(report, "irc" if args.irc else "neb")
+        table = dict_table(rows)
+    elif trajectory:
+        if args.dataset or args.property or args.properties or args.optimization or args.normal_modes:
+            raise ValueError("An XYZ trajectory contains frames. Use --frames or --frame NUMBER.")
+        payload = {"source": asdict(session.source), "frames": frames_inventory(session, None)}
+        if args.evidence:
+            payload = [asdict(session.source)]
+            table = dict_table(payload)
+        elif args.all:
+            payload["geometries"] = [asdict(f.record.molecule) for f in session.frames]
+    elif args.geometry is not None:
         snapshot = _pick(snapshots, args.geometry, lambda s: (s.ref.snapshot_id, s.ref.frame_id), "geometry")
         payload = asdict(snapshot)
+        molecule = snapshot.molecule
         payload["source_type"] = source_label(snapshot, None)
         table = _atomic_table(snapshot)
     elif args.dataset is not None:
@@ -227,100 +277,15 @@ def _results(args):
     else:
         payload = _inventory(snapshots, datasets, report, series)
 
-    if args.format == "json":
+    if args.format == "xyz":
+        if molecule is None:
+            raise ValueError("Select a geometry or frame for XYZ output.")
+        text = write_xyz(molecule)
+    elif args.format == "json":
         text = _json(payload)
     elif table is not None:
         text = _delimited(*table, delimiter="," if args.format == "csv" else "\t")
     else:
         raise ValueError("Select a geometry, dataset, property table, optimization, normal modes or source evidence for CSV/TSV output.")
     write_text(args.output, text)
-    return 0
-
-
-def _selected_spectrum(args, report):
-    if not report or not report.spectra:
-        raise ValueError("This file contains no printed spectrum tables.")
-    return _pick(report.spectra, args.table, lambda t: (t.kind, t.title), "spectrum")
-
-
-def _spectrum_source(table, args):
-    source = plot_source(table, "cm⁻¹" if args.unit == "cm-1" else args.unit,
-                         element=args.element, reference=args.reference_ppm)
-    if source is None:
-        if coupling_pairs(table):
-            raise ValueError("Choose --format png for a signed J plot or --format table for the printed nucleus pairs.")
-        raise ValueError("This table has no printed stick strengths. Choose --format table to export its columns.")
-    return source
-
-
-def _profile(source, args):
-    width = source.default_fwhm if args.fwhm is None else args.fwhm
-    return PlotProfile.setup(source, args.shape or default_shape(source), width, args.mix, args.range, args.points).sampled()
-
-
-def _spectrum(args):
-    from orcaview.cli_io import check_output, load_session, write_text
-
-    check_output(args.input, args.output)
-    kind = args.format
-    if kind is None and args.output and args.output.suffix.lower() == ".png":
-        kind = "png"
-    if kind in (None, "table") and (args.element is not None or args.reference_ppm is not None):
-        raise ValueError("Choose --format sticks, curve or png to plot NMR positions. The table contains the raw values.")
-    if kind == "png":
-        if args.output is None or str(args.output) == "-":
-            raise ValueError("PNG export requires --output FILE.")
-        from orcaview.cli_render import run_offscreen
-        return run_offscreen("spectrum", args)
-    report = load_session(args.input).log_report
-    if args.table is None and kind is None:
-        text = _json(_spectrum_entries(report))
-    else:
-        table = _selected_spectrum(args, report)
-        if kind is None or kind == "table":
-            text = _delimited(table.columns, table.rows)
-        else:
-            source = _spectrum_source(table, args)
-            if kind == "curve":
-                profile = _profile(source, args)
-                scale = profile.peak_height if args.normalize and profile.peak_height else 1.0
-                text = spectrum_csv(source, profile.curve, normalized=args.normalize, scale=scale)
-            else:
-                text = spectrum_csv(source)
-    write_text(args.output, text)
-    return 0
-
-
-def render_spectrum_image(args):
-    """Called in a Qt worker configured for offscreen drawing."""
-    from orcaview.cli_io import load_session
-    from orcaview.gui.nmr_couplings import CouplingFigure
-    from orcaview.gui.result_display import report_text
-    from orcaview.gui.spectrum_figure import SpectrumFigure, save_spectrum_figure
-    from orcaview.gui.spectrum_preview_export import save_spectrum_png
-
-    table = _selected_spectrum(args, load_session(Path(args.input)).log_report)
-    pairs = coupling_pairs(table)
-    if pairs:
-        if (any(value is not None for value in (args.element, args.reference_ppm, args.unit, args.shape, args.fwhm,
-                                                args.range, args.reverse)) or args.normalize or args.layers != "both"
-                or args.points != 1201 or args.mix != .5 or args.color != PlotStyle.color
-                or args.stroke_width != PlotStyle.stroke_width):
-            raise ValueError("The J plot shows printed values by nucleus pair. Its appearance option is --[no-]grid.")
-        figure = CouplingFigure(report_text(table.title), pairs)
-        figure.grid = args.grid
-        save_spectrum_png(args.output, figure)
-        return 0
-    source = _spectrum_source(table, args)
-    if not re.fullmatch(r"#[\da-fA-F]{6}", args.color, re.ASCII):
-        raise ValueError("The curve color must use #RRGGBB.")
-    if not .5 <= args.stroke_width <= 6:
-        raise ValueError("The curve width must be between 0.5 and 6 pixels.")
-    figure = SpectrumFigure()
-    figure.title = report_text(table.title)
-    figure.profile = _profile(source, args)
-    figure.style = PlotStyle(reverse=source.reversed_axis if args.reverse is None else args.reverse,
-                             layers=args.layers, grid=args.grid, normalized=args.normalize,
-                             color=args.color, stroke_width=args.stroke_width)
-    save_spectrum_figure(figure, args.output, "png")
     return 0

@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 from ..core._validation import Versioned
 from ..core.provenance import ArtifactRef
 from ..core.tasks import ErrorInfo, ResourceBudget
-from ..orca.input import InputSnapshot
+from ._workspace import FrozenInput
 
 
 TERMINAL_STATES = frozenset(("succeeded", "failed", "cancelled", "needs_review"))
@@ -17,7 +17,7 @@ TERMINAL_STATES = frozenset(("succeeded", "failed", "cancelled", "needs_review")
 @dataclass(frozen=True)
 class JobRecord(Versioned):
     job_id: str
-    snapshot: InputSnapshot
+    snapshot: FrozenInput
     attempt_ids: Tuple[str, ...]
 
 

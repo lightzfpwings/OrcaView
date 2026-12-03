@@ -62,6 +62,12 @@ class UpdateCliTests(unittest.TestCase):
             self.assertIn("SHA-256", self.call("install", self.root / "broken", "--archive", archive, code=2))
             fetch.assert_not_called()
 
+    def test_explicit_update_tags_are_forwarded_and_report_ineligible_versions(self):
+        self.assertEqual(self.call("check", "--tag", "v" + VERSION)["version"], VERSION)
+        self.assertEqual(self.check.call_args.kwargs, {"tag": "v" + VERSION})
+        self.check.return_value = None
+        self.assertIn("not a newer update", self.call("check", "--tag", "v" + VERSION, code=2))
+
     def test_replace_current_returns_scheduled_instead_of_relaunching_or_claiming_success(self):
         prepared = Mock(target=self.root, staged=self.root / "stage" / "OrcaView")
         with patch.object(cli_update, "current_portable_installation", return_value=self.root), \

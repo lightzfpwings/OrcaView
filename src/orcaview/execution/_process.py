@@ -1,13 +1,29 @@
-"""POSIX process group lifecycle for a driver launched in a new session."""
+"""Isolated driver processes with a POSIX process group or native Windows Job."""
 
 import os
 from pathlib import Path
 import signal
-from subprocess import Popen
+from subprocess import DEVNULL, Popen, STDOUT
 from time import monotonic, sleep
 
 
 POLL_SECONDS = 0.05
+
+
+def launch(args, cwd, output, env=None):
+    if os.name == "nt":
+        from ._windows_job import WindowsJob
+        return WindowsJob(args, cwd, output, env)
+    return Popen(args, cwd=cwd, env=env, stdin=DEVNULL, stdout=output, stderr=STDOUT, start_new_session=True)
+
+
+def tree_active(process):
+    return process.children_remain() if os.name == "nt" else group_active(process.pid)
+
+
+def close_tree(process):
+    if os.name == "nt":
+        process.close()
 
 
 def group_active(pgid: int) -> bool:
@@ -54,6 +70,11 @@ def group_active(pgid: int) -> bool:
 
 def terminate_group(process: Popen, grace_seconds: float) -> bool:
     """Escalate a live group and confirm that it has stopped executing."""
+    if os.name == "nt":
+        try:
+            return process.stop(grace_seconds)
+        except OSError:
+            return False
     for sig, delay in ((signal.SIGTERM, grace_seconds),
                        (signal.SIGKILL, max(grace_seconds, 1.0))):
         process.poll()

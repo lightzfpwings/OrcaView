@@ -34,3 +34,11 @@ def potential_rgb(value, limit):
     end = ESP_RED if value < 0 else ESP_BLUE
     amount = min(abs(value) / limit, 1.)
     return tuple(round(255 + amount*(v - 255)) for v in end)
+
+
+METHODS = {
+    "mulliken": "Mulliken", "lowdin": "Löwdin", "scpa": "Ros–Schuit (SCPA)",
+    "stout": "Stout–Politzer", "bickelhaupt": "Bickelhaupt", "nao": "Natural atomic orbitals (NAO)",
+    "hirshfeld": "Hirshfeld", "becke": "Becke",
+}
+SPACE_METHODS = ("becke", "hirshfeld")
