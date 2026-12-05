@@ -158,7 +158,7 @@ class UpdateWindowTest(unittest.TestCase):
                     gate.set()
                 self.wait_for(lambda: dialog._task is None)
                 unpack.assert_not_called()
-            self.assertEqual(self.open_url.call_args.args[0].toLocalFile(), str(destination))
+            self.assertEqual(Path(self.open_url.call_args.args[0].toLocalFile()), destination)
             self.assertIn(str(destination), dialog.status.text())
 
     def test_portable_installation_error_and_retry(self):
@@ -179,7 +179,7 @@ class UpdateWindowTest(unittest.TestCase):
                 dialog.install_button.click()
                 self.wait_for(lambda: dialog._task is None)
                 self.assertEqual(unpack.call_args.args, (release.asset, archive, Path(folder)))
-                self.assertEqual(self.open_url.call_args.args[0].toLocalFile(), str(launcher.parent))
+                self.assertEqual(Path(self.open_url.call_args.args[0].toLocalFile()), launcher.parent)
                 self.assertIn(launcher.name, dialog.status.text())
 
     def test_current_portable_update_uses_same_directory_and_waits_for_normal_exit(self):

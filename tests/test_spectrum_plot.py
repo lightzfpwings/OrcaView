@@ -90,13 +90,18 @@ class SpectrumPlotTests(unittest.TestCase):
             set_document_directory(preview, folder / "电子光谱.out")
             picker_settings = []
 
-            def select_name(picker):
-                picker_settings.append((Path(picker.selectedFiles()[0]).resolve(), picker.defaultSuffix()))
-                picker.selectFile("我的光谱")
-                return 1
+            class Picker(QFileDialog):
+                def __init__(self, *args):
+                    super().__init__(*args)
+                    self.setOption(QFileDialog.Option.DontUseNativeDialog)
 
-            with patch.object(SpectrumImageDialog, "exec", lambda dialog: dialog.save_button.click()), patch.object(
-                    QFileDialog, "exec", select_name):
+                def exec(self):
+                    picker_settings.append((Path(self.selectedFiles()[0]).resolve(), self.defaultSuffix()))
+                    self.selectFile("我的光谱")
+                    return 1
+
+            with patch.object(SpectrumImageDialog, "exec", lambda dialog: dialog.save_button.click()), \
+                    patch("orcaview.gui.structure_image_dialog.QFileDialog", Picker):
                 preview.export_image_button.click()
             self.assertEqual(picker_settings, [(folder / "Electronic CD.png", "png")])
             self.assertEqual(QImage(str(folder / "我的光谱.png")).size().toTuple(), (1800, 1100))

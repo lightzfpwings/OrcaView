@@ -10,7 +10,11 @@ from orcaview.orca.log_properties import property_series_key
 
 # The M5 handwritten ORCA fixture carries ordinary parser provenance. Match the
 # artifact bytes pinned in examples/m5_orca/manifest.json, even after a rename.
-_M5_FIXTURE_SHA256 = "b6df1c4779938d9d33c35d593c364e84ca1da2d2f94d93e912557840d3690e66"
+# The published sample and the CRLF copy from earlier Windows checkouts.
+_M5_FIXTURE_HASHES = {
+    "b6df1c4779938d9d33c35d593c364e84ca1da2d2f94d93e912557840d3690e66",
+    "09c29bd59a2172f4cfb87b8ee51d8fb5dec84326635c098f494508b6a05b06c4",
+}
 _SHORT_RESULT_NAMES = {
     "Final single-point energy": "E(SP)", "Single-point energy": "E(SP)",
     "Total SCF energy": "E(SCF)", "Total coupled-cluster energy": "E(CC)",
@@ -70,7 +74,7 @@ def qualify_result_names(names, qualifier):
 
 
 def log_overview_status(report):
-    if report.source.sha256 == _M5_FIXTURE_SHA256:
+    if report.source.sha256 in _M5_FIXTURE_HASHES:
         return report_text(report.status) + "\n" + tr("Source type  ") + tr("Synthetic example")
     return report_text(report.status)
 
@@ -236,7 +240,7 @@ def geometry_name(ref):
 
 def _is_fixture(origin):
     return (origin.kind == "fixture" or dict(origin.parameters).get("synthetic_fixture") == "true"
-            or any(parent.format == "orca-out" and parent.sha256 == _M5_FIXTURE_SHA256
+            or any(parent.format == "orca-out" and parent.sha256 in _M5_FIXTURE_HASHES
                    for parent in origin.parents))
 
 

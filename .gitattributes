@@ -2,5 +2,6 @@
 examples/orbitals/*.molden.input -text -whitespace
 examples/orbitals/*.cube -text -whitespace
 # Preserve published ORCA fixture digests and the legacy input snapshot manifest.
+examples/m5_orca/water-sp.out -text
 artifacts/public/validation/** -text
 tests/fixtures/legacy-inline-a25/* -text

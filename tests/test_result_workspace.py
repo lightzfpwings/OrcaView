@@ -322,7 +322,7 @@ class ResultWorkspaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "renamed.water.out"
             project = Path(directory) / "reopened.water.oview.json"
-            source.write_bytes(NATIVE_SAMPLE.read_bytes())
+            source.write_bytes(NATIVE_SAMPLE.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
             expected_files = [(str(source.resolve()), 'ORCA output file (.out)')]
             self._import_file(source)
             self._wait_for(lambda: self.window.session.document is not original)
