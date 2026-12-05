@@ -1,8 +1,11 @@
 """Geometry-optimization histories from line-addressable ORCA energy observations."""
 
+from collections import defaultdict
 from dataclasses import dataclass
 import re
 from typing import Optional, Tuple
+
+from orcaview.orca.geometry_convergence import OptimizationCriterion
 
 
 @dataclass(frozen=True)
@@ -11,6 +14,7 @@ class OptimizationPoint:
     energy: float  # Eh
     line: int
     scf_warning: bool
+    criteria: Tuple[OptimizationCriterion, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -27,6 +31,9 @@ def optimization_runs(report) -> Tuple[OptimizationRun, ...]:
                            if p.label == "Final single-point energy" and p.unit == "Eh"),
                           key=lambda p: p.line)
     runs = []
+    criteria = defaultdict(list)
+    for criterion in report.optimization_criteria:
+        criteria[criterion.energy_line].append(criterion)
     points = []
     current_job = ""
     for prop in observations:
@@ -52,7 +59,7 @@ def optimization_runs(report) -> Tuple[OptimizationRun, ...]:
         else:
             continue
         points.append(OptimizationPoint(step, prop.value, prop.line,
-                                        "Wavefunction not fully converged" in parts))
+                                        "Wavefunction not fully converged" in parts, tuple(criteria.get(prop.line, ()))))
     if points:
         runs.append(OptimizationRun(current_job, tuple(points)))
     return tuple(runs)

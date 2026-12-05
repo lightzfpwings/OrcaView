@@ -7,6 +7,7 @@ from orcaview.core._validation import finite_number, integer, nonempty
 from orcaview.core.models import Atom
 from ._output_geometry import _COORDINATE_HEADING, _finite, cartesian_atoms
 from .log_spectra import _frequencies, _next_content
+from .log_progress import checked_rows
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ class NormalModeGroup:
             raise ValueError("Normal modes do not match their reference geometry or source")
 
 
-def _read_vectors(lines, header, frequencies, atom_count, offset):
+def _read_vectors(lines, header, frequencies, atom_count, offset, check):
     # Rows are consecutive x/y/z components; column labels are ORCA's mode IDs.
     # ORCA has already applied the mass factor to these Cartesian displacements.
     i = header + 1
@@ -76,7 +77,7 @@ def _read_vectors(lines, header, frequencies, atom_count, offset):
         seen.update(columns)
         source_line = i + offset + 1
         values = []
-        for component in range(dimension):
+        for component in checked_rows(range(dimension), check):
             i += 1
             fields = lines[i].split() if i < len(lines) else ()
             if len(fields) != len(columns) + 1 or fields[0] != str(component):
@@ -92,15 +93,15 @@ def _read_vectors(lines, header, frequencies, atom_count, offset):
     return tuple(modes)
 
 
-def parse_normal_modes(section, offset, context):
+def parse_normal_modes(section, offset, context, *, check=None):
     """Read one job section without borrowing coordinates or frequencies across jobs."""
-    if not any(line.strip().upper() == "NORMAL MODES" for line in section):
+    if not any(line.strip().upper() == "NORMAL MODES" for line in checked_rows(section, check)):
         return ()
     lines = [line.strip() for line in section]
     groups = []
     angstrom = bohr = 0
     numerical_reference = frequency_table = None
-    for i, line in enumerate(lines):
+    for i, line in enumerate(checked_rows(lines, check)):
         heading = _COORDINATE_HEADING.fullmatch(line)
         if heading:
             frequency_table = None
@@ -124,7 +125,7 @@ def parse_normal_modes(section, offset, context):
                 frequencies = dict(frequency_table.rows)
                 if len(frequencies) != len(frequency_table.rows):
                     raise ValueError
-                modes = _read_vectors(lines, i, frequencies, len(atoms), offset)
+                modes = _read_vectors(lines, i, frequencies, len(atoms), offset, check)
                 if modes:
                     title = " · ".join(filter(None, (context, "Vibrational frequencies")))
                     groups.append(NormalModeGroup(title, atoms, modes, (equilibrium[0] or equilibrium[1]) + offset,

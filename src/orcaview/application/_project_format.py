@@ -7,7 +7,7 @@ from orcaview import (ADVANCED_PROJECT_SCHEMA_VERSION, BLOCK_PROJECT_SCHEMA_VERS
                       INPUT_TEXT_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
                       IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION,
                       LOG_INPUT_PROJECT_SCHEMA_VERSION,
-                      OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
+                      OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION, OPTIMIZATION_CRITERIA_PROJECT_SCHEMA_VERSION,
                       SKETCH_PROJECT_SCHEMA_VERSION, SOLVATION_PROJECT_SCHEMA_VERSION,
                       STATE_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION,
                       TS_FREQUENCY_PROJECT_SCHEMA_VERSION)
@@ -136,6 +136,7 @@ def _artifact(record):
 
 def read_log_report(record, version):
     from orcaview.orca.irc import IrcPath, IrcPoint
+    from orcaview.orca.geometry_convergence import OptimizationCriterion
     from orcaview.orca.log_input import LogInputSettings
     from orcaview.orca.log_properties import OptimizationFrame
     from orcaview.orca.log_report import LogProperty, LogReport, SpectrumTable
@@ -144,7 +145,8 @@ def read_log_report(record, version):
     introduced = {"normal_modes": NORMAL_MODES_PROJECT_SCHEMA_VERSION,
                   "optimization_frames": OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
                   "irc_paths": IRC_PATHS_PROJECT_SCHEMA_VERSION, "neb_paths": NEB_PATHS_PROJECT_SCHEMA_VERSION,
-                  "input_settings": LOG_INPUT_PROJECT_SCHEMA_VERSION}
+                  "input_settings": LOG_INPUT_PROJECT_SCHEMA_VERSION,
+                  "optimization_criteria": OPTIMIZATION_CRITERIA_PROJECT_SCHEMA_VERSION}
     keys = [f.name for f in fields(LogReport) if version >= introduced.get(f.name, 0)]
     data = check_fields(record, keys, "LogReport")
     props = tuple(LogProperty(**_fields_for(p, LogProperty)) for p in _array(data["properties"]))
@@ -182,8 +184,10 @@ def read_log_report(record, version):
         if values["calculation"] is not None:
             values["calculation"] = read_calculation(values["calculation"], version)
         settings.append(LogInputSettings(**values))
+    criteria = tuple(OptimizationCriterion(**_fields_for(row, OptimizationCriterion))
+                     for row in _array(data.get("optimization_criteria", [])))
     return LogReport(_artifact(data["source"]), props, tuple(tables), data["status"],
-                     tuple(groups), tuple(frames), irc_paths, neb_paths, tuple(settings))
+                     tuple(groups), tuple(frames), irc_paths, neb_paths, tuple(settings), criteria)
 
 
 def _read_log_frame(record, model):

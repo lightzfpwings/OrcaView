@@ -4,6 +4,7 @@ from heapq import merge
 import re
 
 from .log_sections import BANNER
+from .log_progress import checked_rows
 
 NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[EeDd][+-]?[0-9]+)?"
 _ENERGY_LABEL = r"FINAL\s+SINGLE\s+POINT\s+ENERGY"
@@ -41,10 +42,11 @@ def calculation_after_termination(lines, end_line):
 
 
 class OutputRows:
-    def __init__(self, lines):
-        self.rows = tuple(line.strip() for line in lines)
+    def __init__(self, lines, check=None):
+        self.check = check
+        self.rows = tuple(line.strip() for line in checked_rows(lines, check))
         self._indices = {}
-        for index, row in enumerate(self.rows):
+        for index, row in enumerate(checked_rows(self.rows, check)):
             initial = row[:1]
             if initial == "*":
                 initial = row.lstrip("*").lstrip()[:1]
@@ -60,7 +62,7 @@ class OutputRows:
         if None in self._indices:
             groups.append(self._indices[None])
         candidates = groups[0] if len(groups) == 1 else merge(*groups)
-        for index in candidates:
+        for index in checked_rows(candidates, self.check):
             match = expression.fullmatch(self.rows[index])
             if match:
                 yield index + 1, match

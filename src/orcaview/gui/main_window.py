@@ -201,7 +201,7 @@ class MainWindow(CalculationControls, InputPreviewActions, WorkspaceNavigation, 
             if fmt == "orcaview-project":
                 self._open_project_path(str(path))
             elif fmt == "orca-output":
-                self._start_read(path, read_native_session)
+                self._start_read(path, read_native_session, log=True)
             elif fmt == "orca-gbw":
                 self.open_gbw(path)
             elif fmt == "rdkit-json":
@@ -271,7 +271,7 @@ class MainWindow(CalculationControls, InputPreviewActions, WorkspaceNavigation, 
         path, _ = QFileDialog.getOpenFileName(self, tr("Import ORCA results"), str(document_directory(self)),
                                               tr("ORCA output") + " (*.out *.log);;" + tr("All files") + " (*)")
         if path:
-            self._start_read(Path(path), read_native_session)
+            self._start_read(Path(path), read_native_session, log=True)
 
     def open_output(self):
         if not self.summary_action.isEnabled():
@@ -283,7 +283,7 @@ class MainWindow(CalculationControls, InputPreviewActions, WorkspaceNavigation, 
         job, accepted = QInputDialog.getItem(self, tr("Output job type"), tr("Select the original job type to assess convergence"), list(ALL_JOBS), 0, False)
         if not accepted:
             return
-        self._start_read(Path(path), read_summary_view, job)
+        self._start_read(Path(path), read_summary_view, job, log=True)
 
     def _edit_full_log_input(self):
         settings = self._log_settings

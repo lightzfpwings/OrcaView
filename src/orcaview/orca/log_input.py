@@ -11,6 +11,7 @@ from ._output_rows import OutputRows
 from ._preview_deck import _tokens, block_fields
 from .input import inline_coordinate
 from .log_sections import SUBJOB, job_sections
+from .log_progress import checked_rows
 from .preview import parse_preview
 
 
@@ -60,8 +61,8 @@ class LogInputSettings:
             self.calculation.validate()
 
 
-def _echoes(lines):
-    for index, line in enumerate(lines):
+def _echoes(lines, check=None):
+    for index, line in enumerate(checked_rows(lines, check)):
         if line.strip().casefold() != "input file":
             continue
         start = index + 1
@@ -342,18 +343,18 @@ def _parse_controls(lines, output, job, base):
     return spec, "\n".join(warnings)
 
 
-def log_input_settings(lines, base=None, *, sections=None):
+def log_input_settings(lines, base=None, *, sections=None, check=None):
     """Read available structured settings and preserve the native echo for each printed job."""
     if isinstance(lines, str):
         lines = lines.splitlines()
     base = base if base is not None else CalculationSpec()
     if sections is None:
-        sections = job_sections(lines)
+        sections = job_sections(lines, check)
     numbered = any(SUBJOB.fullmatch(lines[start]) for start, _ in sections)
     settings = []
     for number, (start, end) in enumerate(sections, 1):
-        section = lines[start:end]
-        echoes = tuple(_echoes(section))
+        section = lines if start == 0 and end == len(lines) else lines[start:end]
+        echoes = tuple(_echoes(section, check))
         if not echoes:
             continue
         printed = SUBJOB.fullmatch(section[0])
@@ -363,7 +364,7 @@ def log_input_settings(lines, base=None, *, sections=None):
             job = "Main job"
         else:
             job = f"Job {printed[1] if printed else number}"
-        output = OutputRows(section)
+        output = OutputRows(section, check)
         charge, multiplicity, _, _, issue = _electronic_state(output, _input_echo(output), None, None, ())
         # The native reader accepts a wider range than the editable form.
         form_charge = charge if charge is not None and -2**31 <= charge < 2**31 else None

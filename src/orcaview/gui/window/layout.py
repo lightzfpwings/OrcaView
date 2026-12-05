@@ -3,7 +3,7 @@
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
-    QDockWidget, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QTabWidget,
+    QDockWidget, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QTabWidget,
     QToolBar, QVBoxLayout, QWidget,
 )
 
@@ -194,6 +194,11 @@ def create_status_bar(window, versions):
     message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     bar.messageChanged.connect(message.setText)
     layout.addWidget(message, 1)
+    window.read_progress_bar = QProgressBar()
+    window.read_progress_bar.setAccessibleName(tr("Output loading progress"))
+    window.read_progress_bar.setFixedWidth(130)
+    window.read_progress_bar.hide()
+    layout.addWidget(window.read_progress_bar)
     window.pending_result_button = QPushButton(tr("Open the loaded file"))
     window.pending_result_button.clicked.connect(window._open_pending_result)
     layout.addWidget(window.pending_result_button)

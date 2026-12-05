@@ -7,6 +7,7 @@ import re
 from typing import Optional, Sequence, Union
 
 from ._output_geometry import _NUMBER, _finite
+from .log_progress import checked_rows
 
 
 Cell = Optional[Union[str, int, float]]
@@ -228,12 +229,12 @@ def _layout(lines, heading, section, header):
     return None
 
 
-def parse_log_spectra(text: Union[str, Sequence[str]]) -> tuple[SpectrumTable, ...]:
+def parse_log_spectra(text: Union[str, Sequence[str]], *, check=None) -> tuple[SpectrumTable, ...]:
     """Return nonempty printed result tables in source order with one-based heading lines."""
     lines = text.splitlines() if isinstance(text, str) else text
     tables = []
     frequency_index = None
-    for index, line in enumerate(lines):
+    for index, line in enumerate(checked_rows(lines, check)):
         section = line.strip().upper()
         if section not in _SECTIONS:
             if frequency_index is not None and re.match(r"\**\s*(?:ORCA TERMINATED|COMPOUND JOB|PROGRAM VERSION)\b", section):

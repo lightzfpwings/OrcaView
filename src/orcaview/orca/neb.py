@@ -11,6 +11,7 @@ from orcaview.core.provenance import ArtifactRef
 from ._output_geometry import _COORDINATE_HEADING, _DASHES, _NUMBER, _finite, cartesian_atoms
 from .irc import _HARTREE_TO_KCAL_MOL
 from ._output_rows import FINAL_ENERGY
+from .log_progress import checked_rows
 
 
 _MODULE = "NUDGED ELASTIC BAND CALCULATION"
@@ -257,11 +258,11 @@ def _logged_geometries(lines, start, summary, count):
     return endpoints, saddle, refined
 
 
-def _main_paths(lines, start, end, offset, job):
+def _main_paths(lines, start, end, offset, job, check):
     summaries = []
     trajectories = []
     count_images = count_atoms = None
-    for index in range(start, end):
+    for index in checked_rows(range(start, end), check):
         line = lines[index]
         heading = line.upper()
         if heading in (_SUMMARY, _TS_SUMMARY):
@@ -300,9 +301,10 @@ def _main_paths(lines, start, end, offset, job):
     return (NebPath(job, tuple(bound), complete, tuple(trajectories), kind, iteration_log=logs[0] if len(logs) == 1 else None),)
 
 
-def parse_neb_paths(section, offset=0, job="") -> tuple[NebPath, ...]:
+def parse_neb_paths(section, offset=0, job="", *, check=None) -> tuple[NebPath, ...]:
     """Read one ORCA job's path summary or a dedicated NEB iteration log."""
-    lines = [line.strip() for line in (section.splitlines() if isinstance(section, str) else section)]
+    source = section.splitlines() if isinstance(section, str) else section
+    lines = [line.strip() for line in checked_rows(source, check)]
     first = next((line.upper() for line in lines if line), "")
     if first == _ITERATION_HEADER:
         return tuple(_read_iteration_paths(lines, offset, job))
@@ -310,4 +312,4 @@ def parse_neb_paths(section, offset=0, job="") -> tuple[NebPath, ...]:
     if not starts:
         starts = [0]
     return tuple(path for start, end in zip(starts, [*starts[1:], len(lines)])
-                 for path in _main_paths(lines, start, end, offset, job))
+                 for path in _main_paths(lines, start, end, offset, job, check))

@@ -159,6 +159,8 @@ schema 19 在 `log_report.input_settings` 中保存按作业区分的 ORCA 回�
 
 schema 20 可保存 `OPT_TS_FREQ` 作业，对应过渡态优化后计算最终构型的振动频率。`calculation.numerical_frequency` 保存手动选择的 `NumFreq`，旧项目中该字段默认为 `false`。优化阶段的初始 Hessian 仍由 `%geom` 控制。
 
+schema 21 保存优化收敛表。每项判据按该步能量行号关联，记录 ORCA 打印的名称、值、阈值、达标状态和原始行号。缺失或残缺的指标保留为空。旧项目仍可显示已有能量与轨迹，新项目仅在需要保存判据时使用此版本。
+
 `OutputSummary` 字段：
 
 | 字段 | 类型 | 含义 |

@@ -2,7 +2,7 @@
 
 [简体中文](MANUAL.zh-CN.md) · [English command-line manual](CLI.en.md) · [Documentation index](README.md)
 
-OrcaView connects molecular design, ORCA input preparation and analysis of calculation outputs. The instructions apply to OrcaView 0.1.0b3, which uses the ORCA 6.1.1 method catalog. You can design, prepare input and read existing results without an ORCA installation. Install ORCA separately to run calculations.
+OrcaView connects molecular design, ORCA input preparation and analysis of calculation outputs. The instructions apply to OrcaView 0.1.0b4, which uses the ORCA 6.1.1 method catalog. You can design, prepare input and read existing results without an ORCA installation. Install ORCA separately to run calculations.
 
 ## Install and launch
 
@@ -85,6 +85,10 @@ The left pane offers **Ribbon** and **Cartoon** views. Rotation in the right pan
 ![Calculation settings alongside the editable ORCA input preview](images/input-preview.png)
 
 ## Analyze results
+
+When opening an ORCA output, the status bar shows the current reading or analysis stage and progress. **Cancel opening** releases the window immediately so another file can open while the cancelled worker exits.
+
+Select a numbered optimization step in the curve or the energy table to see its RMS and maximum gradients and displacements. The adjacent table shows the printed values, thresholds, decisions and source line numbers. The dialog initially selects the latest step with criteria. The separate final energy evaluation and older projects without criteria show an empty-state message.
 
 ### Geometries, properties and reaction paths
 

@@ -14,6 +14,7 @@ from orcaview.gui.result_display import report_text
 from orcaview.gui.result_table import enable_table_copy
 from orcaview.gui.trajectory_dialog import FramePreview
 from orcaview.i18n import tr
+from orcaview.orca.geometry_convergence import CRITERIA
 
 
 class _EnergyPlot(EnergyPlot):
@@ -91,7 +92,7 @@ class OptimizationCurveDialog(QDialog):
     def __init__(self, runs, parent=None, *, frames=(), source=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Optimization energy curve"))
-        self.resize(1050 if frames else 755, 550)
+        self.resize(1100, 610)
         self.runs = runs
         self.frames = {frame.energy_line: frame for frame in frames}
         self.source = source
@@ -118,10 +119,31 @@ class OptimizationCurveDialog(QDialog):
         chart_layout = QVBoxLayout(chart)
         chart_layout.setContentsMargins(0, 0, 0, 0)
         panes.addWidget(chart)
+        details = QWidget()
+        detail_layout = QVBoxLayout(details)
+        detail_layout.setContentsMargins(0, 0, 0, 0)
+        self.convergence_heading = QLabel()
+        detail_layout.addWidget(self.convergence_heading)
+        self.criteria_table = QTableWidget(len(CRITERIA), 5)
+        self.criteria_table.setAccessibleName(tr("Geometry convergence"))
+        self.criteria_table.setHorizontalHeaderLabels([tr("Criterion"), tr("Value"), tr("Threshold"),
+                                                       tr("Converged"), tr("Log line")])
+        self.criteria_table.verticalHeader().hide()
+        self.criteria_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.criteria_table.setAlternatingRowColors(True)
+        self.criteria_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.criteria_table.horizontalHeader().setStretchLastSection(True)
+        enable_table_copy(self.criteria_table)
+        detail_layout.addWidget(self.criteria_table)
+        self.no_criteria = QLabel(tr("No convergence criteria were printed for this point."))
+        self.no_criteria.setWordWrap(True)
+        detail_layout.addWidget(self.no_criteria)
         self.preview = FramePreview()
-        panes.addWidget(self.preview)
+        detail_layout.addWidget(self.preview, 1)
+        detail_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        panes.addWidget(details)
         self.preview.setVisible(bool(frames))
-        panes.setSizes([665, 355])
+        panes.setSizes([635, 445])
         layout.addWidget(panes, 1)
         self.plot = _EnergyPlot()
         chart_layout.addWidget(self.plot, 3)
@@ -167,18 +189,39 @@ class OptimizationCurveDialog(QDialog):
                 item = QTableWidgetItem(value)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.table.setItem(i, col, item)
-        last_frame = next((row for row in reversed(range(len(points))) if points[row].line in self.frames), None)
-        if last_frame is not None:
-            self._show_frame(last_frame)
+        rows = range(len(points) - 1, -1, -1)
+        selected = next((r for r in rows if points[r].criteria), None)
+        if selected is None:
+            selected = next((r for r in rows if points[r].line in self.frames), len(points) - 1)
+        if selected >= 0 and points[selected].line in self.frames:
+            self._show_frame(selected)
         else:
-            self.table.selectRow(len(points) - 1)
+            self.table.selectRow(selected)
             self.preview.show_structure(None, tr("Double-click a point or energy to view its structure."))
         self._select_point(self.table.currentRow())
 
     def _select_point(self, row):
         self.plot.row = row
         self.preview.select_row(row)
-        self.warning.setVisible(0 <= row < len(self.plot.points) and self.plot.points[row].scf_warning)
+        point = self.plot.points[row] if 0 <= row < len(self.plot.points) else None
+        self.warning.setVisible(bool(point and point.scf_warning))
+        step = tr("Optimization step {value}", value=point.step) if point and point.step is not None else tr("Final")
+        self.convergence_heading.setText(tr("Geometry convergence") + " · " + step)
+        values = {c.name: c for c in point.criteria} if point else {}
+        self.criteria_table.setVisible(bool(values))
+        self.no_criteria.setVisible(not values)
+        for i, name in enumerate(CRITERIA):
+            c = values.get(name)
+            cells = [tr(name), f"{c.value:.15g}", f"{c.threshold:.15g}",
+                     tr("Yes") if c.converged else tr("No"), str(c.line)] if c else [tr(name), "—", "—", "—", "—"]
+            for col, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.criteria_table.setItem(i, col, item)
+        self.criteria_table.setFixedHeight(self.criteria_table.horizontalHeader().height()
+                                           + self.criteria_table.verticalHeader().length()
+                                           + 2 * self.criteria_table.frameWidth()
+                                           + self.criteria_table.horizontalScrollBar().sizeHint().height())
         self.plot.update()
 
     def _show_frame(self, row):

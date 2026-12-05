@@ -22,6 +22,7 @@ from orcaview.orca.neb_trajectories import attach_neb_trajectories
 from orcaview.orca.optimization_trajectories import attach_optimization_trajectories
 from orcaview.orca.populations import population_columns
 from orcaview.orca.log_input import LogInputSettings
+from orcaview.orca.log_progress import checked_rows
 from orcaview.orca.log_report import LogReport, parse_log_report
 from orcaview.orca.log_sections import job_sections
 from orcaview.orca.output import parse_output
@@ -50,10 +51,16 @@ def _add_populations(lines, source, document, frame, geometry_line):
                                            unit, column.values, axis, method=column.method))
 
 
-def _read_log_report(path, lines, artifact, sections):
-    report = parse_log_report(lines, artifact, sections=sections)
+def _read_log_report(path, lines, artifact, sections, progress=None):
+    report = parse_log_report(lines, artifact, sections=sections, progress=progress)
+    if progress:
+        progress.update("Reading trajectory files", 84)
     frames = attach_optimization_trajectories(path, lines, report, sections=sections)
+    if progress:
+        progress.check()
     irc = attach_irc_trajectories(path, report.irc_paths)
+    if progress:
+        progress.check()
     neb = attach_neb_trajectories(path, report.neb_paths, lines)
     if (frames, irc, neb) == (report.optimization_frames, report.irc_paths, report.neb_paths):
         return report
@@ -123,25 +130,30 @@ def _input_jobs(path, lines, sections, report):
     return tuple(jobs)
 
 
-def read_log_for_input(path, confirmation=None, expected_digest=None):
-    return read_native_session(path, confirmation, for_input=True, expected_digest=expected_digest)
+def read_log_for_input(path, confirmation=None, expected_digest=None, *, progress=None):
+    return read_native_session(path, confirmation, for_input=True, expected_digest=expected_digest, progress=progress)
 
 
-def read_native_session(path: Path, confirmation=None, *, for_input=False, expected_digest=None):
+def read_native_session(path: Path, confirmation=None, *, for_input=False, expected_digest=None, progress=None):
     """Open the chosen file as a project if geometry is verified, otherwise as a log-only report."""
     path = path.resolve()
     if confirmation is None:
         if not path.is_file():
             raise OSError(tr("Select a readable regular file"))
-        raw = path.read_bytes()
+        raw = progress.read(path) if progress else path.read_bytes()
     else:
         raw = confirmation.raw
     if expected_digest is not None and sha256(raw).hexdigest() != expected_digest:
         raise ValueError(tr("The log has changed. Open it again to use the new file."))
-    periodic = re.search(rb"(?im)^\s*(?:periodic boundary conditions?|pbc)\s*[.:=]*\s*(?:true|on|yes|enabled|3d|2d|1d)\b", raw)
+    check = progress.check if progress else None
+    if progress:
+        progress.update("Inspecting output", 26)
+    text = raw.decode("utf-8-sig")
+    lines = text.splitlines()
+    flag = re.compile(r"\s*(?:periodic boundary conditions?|pbc)\s*[.:=]*\s*(?:true|on|yes|enabled|3d|2d|1d)\b", re.I)
+    periodic = any(flag.match(line) for line in checked_rows(lines, check))
     if periodic and confirmation is None:
         return PeriodicFile(raw)
-    text = raw.decode("utf-8-sig")
     if periodic:
         geometry = reported_geometry(text)
         if geometry is None:
@@ -151,20 +163,23 @@ def read_native_session(path: Path, confirmation=None, *, for_input=False, expec
         source = ArtifactRef.from_bytes(raw, "orca-out", str(path))
         opened = OpenedStructure(StructureRecord(mol, removed_periodicity=True), source)
         if for_input:
-            report = parse_log_report(text, source)
+            report = parse_log_report(lines, source, progress=progress)
             settings = report.settings_for_job("")
             session = opened.session(settings.calculation if settings and settings.calculation else CalculationSpec())
             session.log_report = LogReport(source, (), (), report.status, input_settings=report.input_settings)
             return session
         return opened
-    inspection = inspect_orca_bytes(path, raw)
-    lines = text.splitlines()
-    sections = job_sections(lines)
-    report = _read_log_report(path, lines, inspection.artifact, sections)
+    inspection = inspect_orca_bytes(path, raw, check=check)
+    if progress:
+        progress.update("Locating calculation steps", 38)
+    sections = job_sections(lines, check)
+    report = _read_log_report(path, lines, inspection.artifact, sections, progress)
+    if progress:
+        progress.update("Building results", 91)
     settings = report.settings_for_job("")
     optimization = None
     if inspection.importable:
-        result = commit_orca_output(inspection)
+        result = commit_orca_output(inspection, progress=progress)
         document, frame = result.document, result.frame
         line = inspection.evidence.geometry_line
     else:
@@ -212,6 +227,8 @@ def read_native_session(path: Path, confirmation=None, *, for_input=False, expec
         document.add_dataset(ResultDataset("energy", frame.ref, frame.provenance, "float64", (), "hartree",
                                            (energy.value,), quality=quality))
     if line is not None:
+        if progress:
+            progress.update("Building results", 97)
         _add_populations(lines, report.source, document, frame, line)
     spec = settings.calculation if settings is not None else None
     session = Session.from_document(document, spec or CalculationSpec(), str(path))
@@ -225,15 +242,17 @@ class SummaryView:
     report: LogReport
 
 
-def read_summary_view(path, job):
-    if path.stat().st_size > 64 * 1024 * 1024:
-        raise ValueError(tr("The summary reader supports output files up to 64 MB."))
-    raw = path.read_bytes()
+def read_summary_view(path, job, *, progress=None):
+    raw = progress.read(path) if progress else path.read_bytes()
+    check = progress.check if progress else None
+    if progress:
+        progress.update("Inspecting output", 26)
     text = raw.decode("utf-8-sig", errors="replace")
-    result = parse_output(text, job)
+    result = parse_output(text, job, check=check)
     fields = json.dumps(asdict(result), ensure_ascii=False, indent=2)
     summary = tr("Source: {path}\nJob type: {job}\nSeparate import, not linked to the current structure.", path=path, job=job) + "\n\n" + fields
     source = path.resolve()
     lines = text.splitlines()
-    report = _read_log_report(source, lines, ArtifactRef.from_bytes(raw, "orca-out", str(source)), job_sections(lines))
+    report = _read_log_report(source, lines, ArtifactRef.from_bytes(raw, "orca-out", str(source)),
+                              job_sections(lines, check), progress)
     return SummaryView(summary, report)

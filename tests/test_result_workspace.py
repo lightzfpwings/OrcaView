@@ -265,11 +265,11 @@ class ResultWorkspaceTests(unittest.TestCase):
 
         started, release = Event(), Event()
 
-        def delayed_reader(path):
+        def delayed_reader(path, **kwargs):
             started.set()
             if not release.wait(timeout=5):
                 raise TimeoutError('Timed out waiting for the test to release its background read')
-            return read_native_session(path)
+            return read_native_session(path, **kwargs)
 
         with patch("orcaview.gui.main_window.read_native_session", side_effect=delayed_reader):
             try:
@@ -279,6 +279,43 @@ class ResultWorkspaceTests(unittest.TestCase):
                 yield
             finally:
                 release.set()
+
+    def test_cancelled_log_does_not_block_next_file_or_publish_late_results(self):
+        from concurrent.futures import CancelledError
+        from orcaview.orca.log_progress import LogReadProgress
+
+        paused, release = Event(), Event()
+        update = LogReadProgress.update
+        def pause_first(progress, stage, percent):
+            update(progress, stage, percent)
+            if stage == "Reading result properties" and not paused.is_set():
+                paused.set()
+                release.wait(15)
+                progress.check()
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(LogReadProgress, "update", pause_first):
+            first = Path(tmp) / "large.out"
+            first.write_bytes(b"timing information\n" * 100000 + NATIVE_SAMPLE.read_bytes())
+            self.window.open_file_path(first)
+            old = self.window._read_future
+            try:
+                self._wait_for(paused.is_set)
+                self.window._finish_read()
+                self.assertTrue(self.window.read_progress_bar.isVisible())
+                self.assertGreater(self.window.read_progress_bar.value(), 25)
+                self.window.cancel_read_button.click()
+                self.window.open_file_path(NATIVE_SAMPLE)
+                self._wait_for(lambda: self.window.session.log_report is not None)
+                self.assertFalse(old.done())
+                self.assertFalse(self.window.read_progress_bar.isVisible())
+                session = self.window.session
+            finally:
+                release.set()
+            with self.assertRaises(CancelledError):
+                old.result(timeout=5)
+            self.app.processEvents()
+            self.assertIs(self.window.session, session)
+            self.assertEqual(Path(session.log_report.source.path_hint), NATIVE_SAMPLE.resolve())
 
     def test_import_m5_then_save_close_source_and_open_project_in_result_workspace(self):
         original = self.window.session.document

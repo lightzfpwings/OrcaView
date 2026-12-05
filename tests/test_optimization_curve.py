@@ -45,6 +45,26 @@ class OptimizationHistoryTests(unittest.TestCase):
         self.assertEqual([frame.energy_line for frame in parsed.optimization_frames], [p.line for p in run.points])
         self.assertEqual([frame.geometry_line for frame in parsed.optimization_frames], [270, 1006, 1448, 1888, 2328])
         self.assertEqual(len({frame.atoms for frame in parsed.optimization_frames}), 5)
+        self.assertEqual([len(point.criteria) for point in run.points], [4, 4, 4, 4, 0])
+        lines = water_log().splitlines()
+        for point in run.points:
+            for criterion in point.criteria:
+                fields = lines[criterion.line - 1].split()
+                self.assertEqual(criterion.energy_line, point.line)
+                self.assertEqual((criterion.name, criterion.value, criterion.threshold, criterion.converged),
+                                 (" ".join(fields[:2]), float(fields[2]), float(fields[3]), fields[4] == "YES"))
+        self.assertEqual(run.points[0].criteria[0].line, 963)
+        self.assertTrue(all(c.converged for c in run.points[3].criteria))
+
+    def test_partial_criteria_stay_with_their_own_job_and_cycle_without_coordinates(self):
+        table = ("---|Geometry convergence|---\nItem value Tolerance Converged\n-----\n"
+                 "RMS gradient 3D-4 1D-4 NO\nMAX gradient 1D+ 3D-4 YES\nRMS step 1D-3 2D-3 YES\n-----\n")
+        job = "GEOMETRY OPTIMIZATION CYCLE 1\nFINAL SINGLE POINT ENERGY -5\nORCA GEOMETRY RELAXATION STEP\n"
+        curves = runs("COMPOUND JOB 1\n" + job + table + "COMPOUND JOB 2\n" + job)
+        first, second = (curve.points[0] for curve in curves)
+        self.assertEqual([(c.name, c.value, c.converged) for c in first.criteria],
+                         [("RMS gradient", .0003, False), ("RMS step", .001, True)])
+        self.assertEqual(second.criteria, ())
 
     def test_frames_follow_source_line_across_jobs_and_missing_steps(self):
         def coordinates(z):
@@ -73,7 +93,7 @@ class OptimizationHistoryTests(unittest.TestCase):
             save_project(session, project)
             log.unlink()
             saved = json.loads(project.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], 19)
+            self.assertEqual(saved["schema_version"], 21)
             self.assertEqual(load_project(project).log_report, session.log_report)
             first = saved["log_report"]["optimization_frames"][0]
             first["energy_line"] = first["geometry_line"] + 1
@@ -81,12 +101,13 @@ class OptimizationHistoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "corresponding log energies"):
                 load_project(project)
             saved["schema_version"] = 15
-            for key in ("optimization_frames", "irc_paths", "neb_paths", "input_settings"):
+            del saved["calculation"]["numerical_frequency"]
+            for key in ("optimization_frames", "irc_paths", "neb_paths", "input_settings", "optimization_criteria"):
                 del saved["log_report"][key]
             project.write_text(json.dumps(saved), encoding="utf-8")
             legacy = load_project(project).log_report
             self.assertFalse(legacy.optimization_frames)
-            self.assertEqual(optimization_runs(legacy), optimization_runs(session.log_report))
+            self.assertEqual(optimization_runs(legacy), optimization_runs(replace(session.log_report, optimization_criteria=())))
 
     def test_job_boundaries_scf_warning_and_restarted_optimization(self):
         histories = runs("COMPOUND JOB 1\nGEOMETRY OPTIMIZATION CYCLE 1\nFINAL SINGLE POINT ENERGY -3\n"
@@ -173,11 +194,17 @@ class OptimizationCurveUiTests(unittest.TestCase):
         QTest.mouseClick(dialog.plot, Qt.MouseButton.LeftButton, pos=locations[1].toPoint())
         self.assertEqual(dialog.table.currentRow(), 1)
         self.assertEqual(dialog.table.item(1, 3).text(), "1317")
+        self.assertTrue(dialog.criteria_table.isVisible())
+        self.assertEqual([dialog.criteria_table.item(0, c).text() for c in range(5)],
+                         ["RMS gradient", "0.0014566452", "0.0001", "No", "1405"])
         dialog.units.setCurrentIndex(1)
         app.processEvents()
         self.assertTrue(dialog.plot.relative)
         self.assertEqual(dialog.table.item(0, 2).text(), "0")
         self.assertFalse(dialog.warning.isVisible())
+        dialog.table.selectRow(4)
+        self.assertFalse(dialog.criteria_table.isVisible())
+        self.assertTrue(dialog.no_criteria.isVisible())
 
     def test_double_clicking_plot_or_energy_opens_exact_geometry(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -192,11 +219,11 @@ class OptimizationCurveUiTests(unittest.TestCase):
         self.addCleanup(dialog.close)
         dialog.show()
         app.processEvents()
-        self.assertEqual(dialog.table.currentRow(), dialog.table.rowCount() - 1)
-        endpoint = parsed.optimization_frames[-1].atoms
-        self.assertEqual(dialog.preview.viewport.molecule.atoms, endpoint)
+        self.assertEqual(dialog.table.currentRow(), 3)
+        last_cycle = parsed.optimization_frames[3].atoms
+        self.assertEqual(dialog.preview.viewport.molecule.atoms, last_cycle)
         QTest.mouseClick(dialog.plot, Qt.MouseButton.LeftButton, pos=dialog.plot.locations[1].toPoint())
-        self.assertEqual(dialog.preview.viewport.molecule.atoms, endpoint)
+        self.assertEqual(dialog.preview.viewport.molecule.atoms, last_cycle)
         QTest.mouseDClick(dialog.plot, Qt.MouseButton.LeftButton, pos=dialog.plot.locations[1].toPoint())
         self.assertEqual(dialog.preview.viewport.molecule.atoms, parsed.optimization_frames[1].atoms)
         for row, column in ((2, 1), (4, 2)):

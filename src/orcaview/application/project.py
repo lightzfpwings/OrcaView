@@ -12,7 +12,7 @@ from orcaview import (
     HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, INPUT_TEXT_PROJECT_SCHEMA_VERSION, LOG_REPORT_PROJECT_SCHEMA_VERSION,
     IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION, LOG_INPUT_PROJECT_SCHEMA_VERSION,
     NORMAL_MODES_PROJECT_SCHEMA_VERSION, OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION,
-    OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
+    OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION, OPTIMIZATION_CRITERIA_PROJECT_SCHEMA_VERSION,
     SKETCH_PROJECT_SCHEMA_VERSION, TOPOLOGY_PROJECT_SCHEMA_VERSION, TS_FREQUENCY_PROJECT_SCHEMA_VERSION, __version__,
     SOLVATION_PROJECT_SCHEMA_VERSION, STATE_PROJECT_SCHEMA_VERSION,
 )
@@ -47,7 +47,9 @@ def _payload(session, target):
     records = document.records() if document is not None else None
     molecules = [s.molecule for s in records[0]] if records is not None else [session.molecule]
     report = session.log_report
-    if needs_frequency_schema(spec) or (report is not None and any(
+    if report is not None and report.optimization_criteria:
+        version = OPTIMIZATION_CRITERIA_PROJECT_SCHEMA_VERSION
+    elif needs_frequency_schema(spec) or (report is not None and any(
             item.calculation is not None and needs_frequency_schema(item.calculation) for item in report.input_settings)):
         version = TS_FREQUENCY_PROJECT_SCHEMA_VERSION
     elif report is not None and report.input_settings:
@@ -122,6 +124,8 @@ def _payload(session, target):
             if session.document.artifact(session.log_report.source.artifact_id) != session.log_report.source:
                 raise ValueError("The log and structure sources do not match")
             payload["log_report"] = asdict(session.log_report)
+            if version < OPTIMIZATION_CRITERIA_PROJECT_SCHEMA_VERSION:
+                del payload["log_report"]["optimization_criteria"]
             if version < LOG_INPUT_PROJECT_SCHEMA_VERSION:
                 del payload["log_report"]["input_settings"]
             else:
@@ -199,7 +203,7 @@ def load_project(path: Path) -> Session:
             INPUT_TEXT_PROJECT_SCHEMA_VERSION, HYDROGEN_BOND_PROJECT_SCHEMA_VERSION, NORMAL_MODES_PROJECT_SCHEMA_VERSION,
             OPT_CONVERGENCE_PROJECT_SCHEMA_VERSION, OPTIMIZATION_FRAMES_PROJECT_SCHEMA_VERSION,
             IRC_PATHS_PROJECT_SCHEMA_VERSION, NEB_PATHS_PROJECT_SCHEMA_VERSION, LOG_INPUT_PROJECT_SCHEMA_VERSION,
-            TS_FREQUENCY_PROJECT_SCHEMA_VERSION):
+            TS_FREQUENCY_PROJECT_SCHEMA_VERSION, OPTIMIZATION_CRITERIA_PROJECT_SCHEMA_VERSION):
         raise ValueError("Unsupported project version. Migrate the project explicitly")
     common = {"schema_version", "software_version", "calculation", "source_path"}
     extra = {"molecule"} if version == LEGACY_PROJECT_SCHEMA_VERSION else {"contract_version", "document"}

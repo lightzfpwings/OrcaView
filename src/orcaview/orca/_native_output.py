@@ -132,9 +132,9 @@ def _echo_has_other_task(echo):
     return bool(_ECHO_TASK_BLOCK.match(echo))
 
 
-def parse_native_output(text: str) -> NativeOutputEvidence:
+def parse_native_output(text: str, *, check=None) -> NativeOutputEvidence:
     """Identify an unambiguous, converged single-job ORCA 6.1.x energy and frame."""
-    output = OutputRows(text.split("\n"))
+    output = OutputRows(text.split("\n"), check)
     banners = output.line_numbers("O", BANNER)
     versions = list(output.matches("P", r"PROGRAM\s+VERSION\s+(\S+)(?:\s+.*)?"))
     normal_lines = output.line_numbers("O", NORMAL_END)

@@ -20,6 +20,7 @@ from orcaview.gui.result_display import report_text
 from orcaview.gui.result_import import LogJobChoices, SummaryView, active_log_job, read_log_for_input
 from orcaview.gui.trajectory_dialog import TrajectoryDialog
 from orcaview.orca.preview import parse_preview
+from orcaview.orca.log_progress import LogReadProgress
 from orcaview.results import OrcaImportError
 
 
@@ -30,6 +31,7 @@ class FileImportActions:
         self._read_show_input = False
         self._after_open = None
         self._read_cancel = None
+        self._log_progress = None
         self._pending_result = None
         self._read_timer = QTimer(self)
         self._read_timer.setInterval(50)
@@ -128,7 +130,7 @@ class FileImportActions:
             self.workspace_tabs.setCurrentWidget(self.input_page)
             self.tabs.setCurrentWidget(self.input_preview)
         elif report.source.path_hint:
-            self._start_read(Path(report.source.path_hint), read_log_for_input, None, report.source.sha256,
+            self._start_read(Path(report.source.path_hint), read_log_for_input, None, report.source.sha256, log=True,
                              show_input=True)
 
     def _choose_log_job(self, path, choices, *, mark_dirty=True):
@@ -175,7 +177,7 @@ class FileImportActions:
     def _read_context(self):
         return self._workspace_version, self.session.document.records()
 
-    def _start_read(self, path, reader, *args, after_open=None, show_input=False):
+    def _start_read(self, path, reader, *args, after_open=None, show_input=False, log=False):
         self._read_origin = self._read_context()
         self._read_show_input = show_input
         self._after_open = after_open
@@ -186,14 +188,32 @@ class FileImportActions:
         self.cancel_read_button.setText(tr("Cancel opening"))
         self.cancel_read_button.show()
         self.statusBar().showMessage(tr("Reading {path.name}…", path=path))
-        self._read_future = self._reader.submit(reader, path, *args)
+        if log:
+            self._log_progress = LogReadProgress()
+            self._read_cancel = self._log_progress.cancelled
+            self._read_stage = None
+            self._show_read_progress()
+            self.read_progress_bar.show()
+            self._read_future = self._reader.submit(reader, path, *args, progress=self._log_progress)
+        else:
+            self._read_future = self._reader.submit(reader, path, *args)
         self._read_timer.start()
+
+    def _show_read_progress(self):
+        stage, percent = self._log_progress.state
+        self.read_progress_bar.setValue(percent)
+        if stage != self._read_stage:
+            self._read_stage = stage
+            self.statusBar().showMessage(tr("{stage} · {name}", stage=tr(stage), name=self._read_path.name))
 
     def _finish_read(self):
         future = self._read_future
         if future is None or not future.done():
+            if self._log_progress is not None:
+                self._show_read_progress()
             return
         self._read_timer.stop()
+        self.read_progress_bar.hide()
         self._read_future = None
         path = self._read_path
         try:
@@ -255,7 +275,8 @@ class FileImportActions:
             if dialog.exec() == QMessageBox.StandardButton.Yes:
                 fmt = open_file_format(path, result.raw)
                 reader = read_log_for_input if fmt == "orca-output" else read_structure_file
-                self._start_read(path, reader, result, after_open=after_open, show_input=show_input)
+                self._start_read(path, reader, result, after_open=after_open, show_input=show_input,
+                                 log=fmt == "orca-output")
             else:
                 self.statusBar().showMessage(tr("Periodic structures are unsupported."), 8000)
                 QMessageBox.information(self, tr("Periodic structure"), tr("Periodic structures are unsupported."))
@@ -309,6 +330,8 @@ class FileImportActions:
         self._read_timer.stop()
         self._after_open = None
         self._read_cancel = None
+        self._log_progress = None
+        self.read_progress_bar.hide()
         self._read_origin = None
         self._read_future = None
         self._pending_result = None
@@ -326,6 +349,9 @@ class FileImportActions:
             future = self._read_future
             if not future.cancel():
                 future.add_done_callback(self._discard_prepared_molden)
+                # A cancelled read may be unwinding native I/O. Give the next file its own worker.
+                self._reader.shutdown(wait=False, cancel_futures=True)
+                self._reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="orcaview-import")
         if self._pending_result and isinstance(self._pending_result[1], PreparedMolden):
             self._pending_result[1].folder.cleanup()
         self._reset_reader()

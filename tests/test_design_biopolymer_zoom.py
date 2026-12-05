@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PySide6.QtCore import QPoint, QPointF, Qt
     from PySide6.QtGui import QImage, QPainter, QWheelEvent
-    from PySide6.QtTest import QTest
+    from PySide6.QtTest import QSignalSpy, QTest
     from PySide6.QtWidgets import QApplication, QPushButton
     from orcaview.gui.design_panel import DesignPanel
     from orcaview.gui.viewport import MoleculeViewport
@@ -131,7 +131,8 @@ class DesignBiopolymerZoomTests(unittest.TestCase):
             wheel(view, QPointF(start), ticks=120)
             view.grab()
             self.assertTrue(previews[-1])
-            QTest.qWait(view._zoom_preview.interval() + 30)
+            if view._zoom_preview.isActive():
+                self.assertTrue(QSignalSpy(view._zoom_preview.timeout).wait(3000))
             view.grab()
             self.assertFalse(previews[-1])
             self.assertIs(view.molecule, molecule)

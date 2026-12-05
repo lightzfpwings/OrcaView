@@ -37,6 +37,7 @@ def scope_report(report, selector):
                    spectra=tuple(t for t in report.spectra if job_label(t.title) == job),
                    normal_modes=tuple(g for g in report.normal_modes if job_label(g.title) == job),
                    optimization_frames=tuple(f for f in report.optimization_frames if f.energy_line in lines),
+                   optimization_criteria=tuple(c for c in report.optimization_criteria if c.energy_line in lines),
                    irc_paths=tuple(p for p in report.irc_paths if p.job == job),
                    neb_paths=tuple(p for p in report.neb_paths if p.job == job),
                    input_settings=tuple(s for s in report.input_settings if s.job == job))

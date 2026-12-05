@@ -11,6 +11,8 @@ from .log_input import LogInputSettings, log_input_settings
 from ._output_rows import ABNORMAL_END, NORMAL_END, calculation_after_termination
 from .log_properties import LogProperty, OptimizationFrame, _CYCLE_CONTEXT, _read_properties, ranked_properties
 from .log_sections import SUBJOB, job_sections
+from .geometry_convergence import OptimizationCriterion
+from .log_progress import checked_rows
 from .log_spectra import SpectrumTable, parse_log_spectra
 from .neb import NebPath, parse_neb_paths
 from .normal_modes import NormalModeGroup, parse_normal_modes
@@ -30,6 +32,7 @@ class LogReport:
     irc_paths: Tuple[IrcPath, ...] = ()
     neb_paths: Tuple[NebPath, ...] = ()
     input_settings: Tuple[LogInputSettings, ...] = ()
+    optimization_criteria: Tuple[OptimizationCriterion, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.source, ArtifactRef) or self.source.format != "orca-out" or not self.source.sha256:
@@ -50,11 +53,17 @@ class LogReport:
             integer(prop.line, "Source line number", 1)
             if not isinstance(prop.context, str) or not isinstance(prop.unit, str):
                 raise ValueError("Result context and unit must be text")
-        if self.optimization_frames:
+        if self.optimization_frames or self.optimization_criteria:
             energy_lines = {prop.line for prop in self.properties
                             if prop.label == "Final single-point energy" and prop.unit == "Eh"
                             and any(_CYCLE_CONTEXT.fullmatch(part) for part in prop.context.split(" · "))}
             frame_lines = set()
+            seen = set()
+            for criterion in self.optimization_criteria:
+                if (not isinstance(criterion, OptimizationCriterion) or criterion.energy_line not in energy_lines
+                        or (criterion.energy_line, criterion.name) in seen):
+                    raise ValueError("Convergence criteria require distinct metrics and corresponding log energies")
+                seen.add((criterion.energy_line, criterion.name))
             for frame in self.optimization_frames:
                 if (not isinstance(frame, OptimizationFrame) or frame.energy_line not in energy_lines
                         or frame.energy_line in frame_lines):
@@ -78,26 +87,35 @@ class LogReport:
         return matches[0] if len(matches) == 1 else None
 
 
-def parse_log_report(lines, artifact, *, sections=None):
+def parse_log_report(lines, artifact, *, sections=None, progress=None):
     # Preserve source row numbers while dropping echoed input and its comments.
     if isinstance(lines, str):
         lines = lines.splitlines()
+    check = progress.check if progress else None
+    if progress:
+        progress.update("Reading calculation settings", 42)
     if sections is None:
-        sections = job_sections(lines)
-    inputs = log_input_settings(lines, sections=sections)
-    lines = ["" if "|" in line and _ECHO_LINE.match(line) else line for line in lines]
+        sections = job_sections(lines, check)
+    inputs = log_input_settings(lines, sections=sections, check=check)
+    lines = ["" if "|" in line and _ECHO_LINE.match(line) else line for line in checked_rows(lines, check)]
     properties, tables, normal_modes, optimization_frames = [], [], [], []
-    irc_paths, neb_paths = [], []
+    irc_paths, neb_paths, criteria = [], [], []
     for n, (start, end) in enumerate(sections, 1):
         section = lines if start == 0 and end == len(lines) else lines[start:end]
         frames = []
-        props = _read_properties(section, frames)
-        spectra = parse_log_spectra(section)
+        if progress:
+            progress.update("Reading result properties", 48 + 34 * start / len(lines))
+        props = _read_properties(section, frames, criteria, start, check)
+        if progress:
+            progress.update("Reading spectra and vibrations", 48 + 34 * (start + .5 * (end - start)) / len(lines))
+        spectra = parse_log_spectra(section, check=check)
         printed = SUBJOB.fullmatch(lines[start])
         step = f"Job {(printed[1] if printed else n)}" if len(sections) > 1 else ""
-        normal_modes.extend(parse_normal_modes(section, start, step))
+        normal_modes.extend(parse_normal_modes(section, start, step, check=check))
+        if progress:
+            progress.update("Reading reaction paths", 48 + 34 * (start + .8 * (end - start)) / len(lines))
         irc_paths.extend(parse_irc_paths(section, start, step))
-        neb_paths.extend(parse_neb_paths(section, start, step))
+        neb_paths.extend(parse_neb_paths(section, start, step, check=check))
         if start:
             frames = (replace(f, energy_line=f.energy_line + start, geometry_line=f.geometry_line + start)
                       for f in frames)
@@ -114,7 +132,7 @@ def parse_log_report(lines, artifact, *, sections=None):
                         if NORMAL_END.fullmatch(lines[i].strip())), None)
     last_data_line = max([p.line for p in properties] + [t.source_line for t in tables]
                          + [point.line for path in (*irc_paths, *neb_paths) for point in path.points], default=0)
-    if any(ABNORMAL_END.fullmatch(line.strip()) for line in lines):
+    if any(ABNORMAL_END.fullmatch(line.strip()) for line in checked_rows(lines, check)):
         status = "Abnormal termination recorded"
     elif (last_normal is not None and last_normal >= last_data_line
           and not calculation_after_termination(lines, last_normal)):
@@ -124,4 +142,5 @@ def parse_log_report(lines, artifact, *, sections=None):
     if len(sections) > 1:
         status += " · multiple-job log"
     return LogReport(artifact, ranked_properties(properties), tuple(tables), status,
-                     tuple(normal_modes), tuple(optimization_frames), tuple(irc_paths), tuple(neb_paths), inputs)
+                     tuple(normal_modes), tuple(optimization_frames), tuple(irc_paths), tuple(neb_paths), inputs,
+                     tuple(criteria))

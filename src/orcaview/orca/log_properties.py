@@ -10,6 +10,8 @@ from orcaview.core.models import Atom
 from orcaview.core.provenance import ArtifactRef
 from ._output_geometry import _COORDINATE_HEADING, _NUMBER, _finite, cartesian_atoms
 from ._output_rows import FINAL_ENERGY
+from .geometry_convergence import read_criteria
+from .log_progress import checked_rows
 
 
 @dataclass(frozen=True)
@@ -299,17 +301,22 @@ def parse_log_properties(lines: Union[str, Sequence[str]], *, optimization_frame
     return ranked_properties(_read_properties(lines, optimization_frames))
 
 
-def _read_properties(lines, optimization_frames):
+def _read_properties(lines, optimization_frames, criteria=None, offset=0, check=None):
     if isinstance(lines, str):
         lines = lines.splitlines()
-    lines = [line.strip() for line in lines]
+    lines = [line.strip() for line in checked_rows(lines, check)]
     items = []
     stage = ""
     energy_stage = ""
+    cycle_energy_line = None
     coordinate_lines = {}
     expected_atoms = None
     ambiguous_geometry = False
-    for i, line in enumerate(lines):
+    for i, line in enumerate(checked_rows(lines, check)):
+        if (cycle_energy_line is not None and line[:1] in ("-", "G", "g")
+                and line.strip("-| ").casefold() == "geometry convergence"):
+            criteria.extend(read_criteria(lines, i, cycle_energy_line, offset))
+            cycle_energy_line = None
         if not line or line[0] in "|#-0123456789":
             continue
         if line == "TOTAL SCF ENERGY":
@@ -340,6 +347,8 @@ def _read_properties(lines, optimization_frames):
             context = _context(energy_stage, "Wavefunction not fully converged" if m[2] else "")
             item = _property("Electronic energy", "Final single-point energy", m[1], "Eh", i, context)
             items.append(item)
+            if criteria is not None and item is not None and energy_stage.startswith("Optimization step "):
+                cycle_energy_line = item.line
             if optimization_frames is not None and item is not None and coordinate_lines and energy_stage and not ambiguous_geometry:
                 angstrom, bohr = coordinate_lines.get("angstrom"), coordinate_lines.get("bohr")
                 try:
@@ -363,10 +372,13 @@ def _read_properties(lines, optimization_frames):
             items.append(_property("Electronic energy", "Dispersion model", m[1], "Eh", i, stage))
         elif (m := _CYCLE.fullmatch(line)) or line.strip("* ").upper() == "FINAL ENERGY EVALUATION AT THE STATIONARY POINT":
             stage = energy_stage = f"Optimization step {m[1]}" if m else "Final optimization energy evaluation"
+            cycle_energy_line = None
             coordinate_lines.clear()
             expected_atoms = None
             ambiguous_geometry = False
-        elif stage and _STAGE_END.fullmatch(line.strip("* ")):
+        elif (stage or cycle_energy_line is not None) and _STAGE_END.fullmatch(line.strip("* ")):
+            if line.strip("* ").upper() != "ORCA GEOMETRY RELAXATION STEP":
+                cycle_energy_line = None
             stage = energy_stage = ""
         elif optimization_frames is not None and energy_stage:
             if m := _COORDINATE_HEADING.fullmatch(line):

@@ -86,14 +86,14 @@ def _match_revision(document, target, evidence):
     return reference.atom_ids, None
 
 
-def _inspect_bytes(path, raw, artifact, document, target):
+def _inspect_bytes(path, raw, artifact, document, target, check=None):
     try:
         decoded = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         issue = OutputIssue("unsupported_encoding", "Only ASCII or UTF-8 ORCA output is supported")
         return OrcaOutputInspection(path, artifact, None, target, None, (issue,))
 
-    evidence = parse_native_output(decoded)
+    evidence = parse_native_output(decoded, check=check)
     issues = evidence.issues
     atom_ids = None
     if evidence.importable and target is not None:
@@ -103,12 +103,12 @@ def _inspect_bytes(path, raw, artifact, document, target):
     return OrcaOutputInspection(path, artifact, evidence, target, atom_ids, issues)
 
 
-def inspect_orca_bytes(path, raw, *, document=None, target=None):
+def inspect_orca_bytes(path, raw, *, document=None, target=None, check=None):
     """Inspect the same byte snapshot used for file-level spectroscopy and properties."""
     if (document is None) != (target is None):
         raise ValueError("Linking an existing document requires both the document and a complete revision reference")
     artifact = ArtifactRef.from_bytes(raw, "orca-out", str(path))
-    return _inspect_bytes(path, raw, artifact, document, target)
+    return _inspect_bytes(path, raw, artifact, document, target, check)
 
 
 def inspect_orca_output(path: Path, *, document: Optional[MoleculeDocument] = None,
@@ -183,7 +183,7 @@ def _frame_id(report):
 
 
 def commit_orca_output(inspection: OrcaOutputInspection, *,
-                       document: Optional[MoleculeDocument] = None) -> OrcaImportResult:
+                       document: Optional[MoleculeDocument] = None, progress=None) -> OrcaImportResult:
     """Recheck inspected bytes and publish a standalone or staged document."""
     if not inspection.importable:
         raise OrcaImportError(inspection.issues)
@@ -192,7 +192,7 @@ def commit_orca_output(inspection: OrcaOutputInspection, *,
 
     source = inspection.source_path
     try:
-        raw = _read_source(source)
+        raw = _read_source(source) if progress is None else progress.read(source, 92, 96)
     except OSError as exc:
         raise OrcaImportError((OutputIssue("source_unavailable", f"Could not reread the ORCA output: {exc}"),)) from exc
     artifact = inspection.artifact
@@ -207,7 +207,7 @@ def commit_orca_output(inspection: OrcaOutputInspection, *,
         candidate = MoleculeDocument.restore(*base_records) if base_records is not None else None
     except ValueError as exc:
         raise OrcaImportError((OutputIssue("publication_failed", f"Could not copy the linked document: {exc}"),)) from exc
-    report = _inspect_bytes(source, raw, artifact, candidate, inspection.target)
+    report = _inspect_bytes(source, raw, artifact, candidate, inspection.target, progress.check if progress else None)
     if not report.importable:
         raise OrcaImportError(report.issues)
     if report.atom_ids != inspection.atom_ids:

@@ -21,12 +21,12 @@ class OutputSummary:
     warnings: Tuple[str, ...]
 
 
-def parse_output(text: str, job_type: str = "SP") -> OutputSummary:
+def parse_output(text: str, job_type: str = "SP", *, check=None) -> OutputSummary:
     """Summarize single-job output without parsing a compound or new_job task tree."""
     from ..core.methods import ALL_JOBS, FREQUENCY_JOBS, OPTIMIZATION_JOBS, PATH_JOBS
     if job_type not in ALL_JOBS:
         raise ValueError("Unknown job type")
-    output = OutputRows(text.splitlines())
+    output = OutputRows(text.splitlines(), check)
     normal_lines = output.line_numbers("O", NORMAL_END)
     normal = bool(normal_lines)
     explicit_error = any(output.matches("OE", ABNORMAL_END))
