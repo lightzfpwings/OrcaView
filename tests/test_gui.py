@@ -569,7 +569,7 @@ class GuiTests(unittest.TestCase):
                     self.assertEqual(spec.nroots, root_count if excited else None)
                     self.assertEqual(spec.reference_functional, "PBE0" if has_reference else None)
                     preview = window.input_preview.toPlainText()
-                    path = str(Path(directory) / (name.replace("/", "_") + ".oview.json"))
+                    path = str(Path(directory) / "method.oview.json")
                     with patch.object(QFileDialog, "getSaveFileName", return_value=(path, "")):
                         self.assertTrue(window.save_project_dialog())
                     window.method_group.setCurrentText(METHODS["B3LYP"].family)

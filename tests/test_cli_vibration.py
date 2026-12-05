@@ -83,6 +83,7 @@ class VibrationCommandTests(unittest.TestCase):
             first = reader.read()
             self.assertEqual((first.width(), first.height()), (1280, 960))
             self.assertNotEqual(reader.read(), first)
+            reader.setFileName("")  # Release the open GIF before Windows removes the temporary directory.
 
             project = Path(temp) / "water.oview.json"
             save_project(load_session(WATER), project)

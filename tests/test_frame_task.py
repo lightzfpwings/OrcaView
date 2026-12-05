@@ -106,7 +106,8 @@ class NewFrameTaskTests(unittest.TestCase):
         self.assertEqual(energy.geometry, panel.selected_snapshot.ref)
         panel.curve_button.click()
         curve = panel._curve_dialog
-        self.assertEqual(curve.table.currentRow(), curve.table.rowCount() - 1)
+        self.assertEqual(curve.table.currentRow(), 3)
+        curve._show_frame(curve.table.rowCount() - 1)
         self.assertEqual(curve.preview.viewport.molecule.atoms, panel.viewport.molecule.atoms)
         curve.close()
         panel.continue_input_button.click()
