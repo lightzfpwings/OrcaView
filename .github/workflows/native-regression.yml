@@ -36,7 +36,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0
+          sudo apt-get install -y libegl1 libgl1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 xvfb xauth
       - name: Locate Windows fonts
         if: runner.os == 'Windows'
         shell: pwsh
@@ -44,5 +44,15 @@ jobs:
           "QT_QPA_FONTDIR=$([Environment]::GetFolderPath('Fonts'))" >> $env:GITHUB_ENV
       - name: Install desktop dependencies
         run: python -m pip install -e ".[gui]"
+      - name: Test log cancellation and the optimization curve on native Qt
+        shell: bash
+        run: |
+          display=()
+          case "$RUNNER_OS" in
+            Linux) export QT_QPA_PLATFORM=xcb; display=(xvfb-run -a) ;;
+            macOS) export QT_QPA_PLATFORM=cocoa ;;
+            Windows) export QT_QPA_PLATFORM=windows ;;
+          esac
+          "${display[@]}" python tools/run_tests.py -v -k cancelled_log_does_not_block -k OptimizationCurveUiTests
       - name: Run all regression tests
         run: python tools/run_tests.py -v ${{ runner.os == 'Windows' && '--isolate-modules' || '' }}

@@ -120,6 +120,12 @@ def check_vibration_export(run, binary, examples, work, env, version):
         spec = saved["calculation"]
         assert echoed["calculation"] == spec and spec["job_type"] == "OPT_FREQ"
         assert (spec["method"], spec["basis"], spec["cores"], spec["maxcore_mb"]) == ("B3LYP", "def2-SVP", 1, 500)
+        if _version_key(version) >= _version_key("0.1.0b4"):
+            criteria = saved["log_report"]["optimization_criteria"]
+            assert len(criteria) == 16 and len({row["energy_line"] for row in criteria}) == 4
+            assert (criteria[0]["name"], criteria[0]["value"], criteria[0]["threshold"],
+                    criteria[0]["converged"], criteria[0]["line"]) == ("RMS gradient", .0062620766, .0001, False, 963)
+            assert all(row["converged"] for row in criteria[-4:])
         deck = run("preview", "water.oview.json", "--job", "OPT_TS_FREQ", "--set", "geom.Calc_Hess=true")
         assert " OptTS Freq\n" in deck and "  Calc_Hess true\n" in deck
     points = json.loads(run("results", "water.oview.json", "--optimization"))["runs"][0]["points"]
@@ -225,6 +231,11 @@ def check(assets, version):
                 return result.stdout
 
             assert run("--version").strip() == version
+            if sys.platform == "win32" and _version_key(version) >= _version_key("0.1.0b4"):
+                methane = work / "methane.inchi"
+                methane.write_text("InChI=1S/CH4/h1H4\n", encoding="ascii")
+                preview = run("preview", methane)
+                assert len([row for row in preview.splitlines() if row.lstrip().startswith("H ")]) == 4
             if _version_key(version) >= _version_key("0.1.0a90"):
                 check_path_formats(run, work)
             if _version_key(version) >= _version_key("0.1.0a89"):

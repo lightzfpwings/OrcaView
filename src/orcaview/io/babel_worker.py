@@ -151,13 +151,17 @@ def _convert(raw, fmt, finite):
         else:
             text = re.sub(r"(?ims)^@<TRIPOS>CRYSIN[^\n]*\n.*?(?=^@<TRIPOS>|\Z)", "", text)
     conversion = ob.OBConversion()
-    if not conversion.SetInFormat(fmt):
+    if conversion.SetInFormat(fmt):
+        if fmt == "cif":
+            conversion.AddOption("b", conversion.INOPTIONS)
+        mol = ob.OBMol()
+        if not conversion.ReadString(mol, text) or mol.NumAtoms() == 0:
+            raise ValueError("Open Babel did not read a valid molecular structure.")
+    elif fmt in ("cml", "cdxml", "inchi"):
+        from orcaview.io.babel_format_bridge import read_format
+        mol = read_format(ob, fmt, text)
+    else:
         raise ValueError(f"Open Babel input plugin for {fmt} is missing.")
-    if fmt == "cif":
-        conversion.AddOption("b", conversion.INOPTIONS)
-    mol = ob.OBMol()
-    if not conversion.ReadString(mol, text) or mol.NumAtoms() == 0:
-        raise ValueError("Open Babel did not read a valid molecular structure.")
     cell_data = mol.GetData(ob.UnitCell)
     cell = ob.toUnitCell(cell_data) if cell_data is not None else None
     # PDBx coordinates describe a deposited model. Preserve its Cartesian

@@ -311,7 +311,7 @@ H -.8 0 .6
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QEvent, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     from orcaview.gui.main_window import MainWindow
@@ -418,12 +418,10 @@ class PreviewWidgetTests(unittest.TestCase):
         self.assertTrue(w.output_summary.isReadOnly())
         head = w.session.document.head
         editor.setFocus()
-        inside = editor.viewport().mapTo(w, editor.viewport().rect().center())
-        QTest.mouseMove(w.windowHandle(), inside)
         text = editor.toPlainText().replace("B3LYP", "pbe0").replace("Opt", "opt freq").replace("nprocs 16", "NPROCS   8")
         editor.setPlainText(text.replace("* xyz", "%scf MaxIter 240 end\n* xyz"))
         self.assertEqual(w.cores.value(), 16)
-        QTest.mouseMove(w.windowHandle(), w.viewport.mapTo(w, w.viewport.rect().center()))
+        self.app.sendEvent(editor, QEvent(QEvent.Type.Leave))
         self.app.processEvents()
         self.assertEqual((w.method.currentText(), w.job.currentData(), w.cores.value()), ("PBE0", "OPT_FREQ", 8))
         self.assertEqual(w.block_options.drafts["scf", "MaxIter"], "240")

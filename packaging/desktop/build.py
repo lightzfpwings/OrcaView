@@ -65,6 +65,11 @@ def runtime_member(member):
 def wheel_runtime_member(name):
     """Omit SDK inputs and standalone development tools from the desktop runtime."""
     parts = Path(name).parts
+    if parts[0] == "indigo":
+        if len(parts) > 1 and parts[1] in {"bingo", "renderer"}:
+            return False
+        if parts[-1] in {"bingo-nosql.dll", "indigo-renderer.dll"}:
+            return False
     if len(parts) > 1 and parts[0] == "PySide6":
         if name.endswith(".qm"):
             return False
@@ -187,6 +192,8 @@ def assemble(target, bundle, cache, version):
     for wheel in wheels:
         install_wheel(wheel, site)
     if target == "windows":
+        shutil.copyfile(ROOT / "src/orcaview/results/data/Apache-2.0.txt", third_party / "Indigo-LICENSE.txt")
+        shutil.copyfile(ROOT / "packaging/licenses/Indigo-InChI-LICENCE.txt", third_party / "Indigo-InChI-LICENCE.txt")
         # The official wheel looks for force-field files in the Unix-style
         # share path, although it installs its Windows data next to obabel.exe.
         from orcaview.io.babel_worker import prepare_windows_babel_data

@@ -73,6 +73,11 @@
       "sha256": "c147a52d35aa566fe0c4f3481776678758028cd19a900250710f1d2eb6ae11b0"
     },
     {
+      "name": "epam_indigo-1.49.0-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/7b/16/fd1a2db46603bb68b5ff7b3aee54d06f0b57cc731b2c3e7d66d5024ea3cb/epam_indigo-1.49.0-py3-none-win_amd64.whl",
+      "sha256": "29dd5dc6e4a4d8545087e8950f4a59c7665352074574ae953ee41926704b3f1f"
+    },
+    {
       "name": "imageio_ffmpeg-0.8.1-py3-none-win_amd64.whl",
       "url": "https://files.pythonhosted.org/packages/82/0c/a1d49f3dd2688bd750b4986f8e271ad11f8e729a896070ea25f587b44da8/imageio_ffmpeg-0.8.1-py3-none-win_amd64.whl",
       "sha256": "f27ca4cb85e2d4946deedbce1a81245dfd942a2bcf94b53676fb3956aa95bf1b"

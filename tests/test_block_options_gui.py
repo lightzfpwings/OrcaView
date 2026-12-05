@@ -84,7 +84,7 @@ class BlockOptionsGuiTests(unittest.TestCase):
                 reference = bounds(self.win.method)
                 label_left = bounds(labels[self.win.method]).left()
                 stacked = bounds(labels[self.win.method]).bottom() < reference.top()
-                if mode != "narrow":
+                if mode == "wide":
                     self.assertFalse(stacked)
 
                 for field in [*fields, *(group.reset for group in groups)]:

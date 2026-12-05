@@ -115,9 +115,9 @@ class NativeBabelTests(unittest.TestCase):
                 b'<bondArray><bond atomRefs2="a1 a2" order="1"/></bondArray></molecule></cml>')
         self.assertTrue(read_babel_structure(text, "drawing", "cml").generated_3d)
         xyz = text.replace(b"x2=", b'x3=').replace(b'y2=', b'z3="0" y3=')
-        fixed = read_babel_structure(xyz, "model", "cml")
+        fixed = read_babel_structure(xyz.replace(b'1.5', b'1.5432198765'), "model", "cml")
         self.assertFalse(fixed.generated_3d)
-        self.assertEqual(fixed.molecule.atoms[1].x, 1.5)
+        self.assertAlmostEqual(fixed.molecule.atoms[1].x, 1.5432198765, places=9)
 
     def test_cif_expands_symmetry_into_one_cartesian_cell(self):
         with self.assertRaises(PeriodicStructureError):
