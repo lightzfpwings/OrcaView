@@ -42,3 +42,4 @@ class NormalModeGifTests(unittest.TestCase):
                     expected = atom if sample == x else background
                     for actual, reference in zip(color.getRgb(), expected.getRgb()):
                         self.assertLessEqual(abs(actual - reference), 3)
+            reader.setFileName("")  # Release the Windows file handle before directory cleanup.
