@@ -480,14 +480,18 @@ class PortableReplacementTests(unittest.TestCase):
         self.assertEqual((self.backup / "unrelated.txt").read_text(), "unrelated")
         self.assertEqual((self.target / self.init).read_text(), "0.1.0a42")
 
-    @unittest.skipIf(os.name == "nt", "symlink creation needs Windows developer privileges")
     def test_clean_replacement_unlinks_old_symlinks_without_removing_their_targets(self):
         self.seed()
         external = self.work / "external"
         external.mkdir()
         marker = external / "keep.txt"
         marker.write_text("{}")
-        (self.target / "external-link").symlink_to(external, target_is_directory=True)
+        try:
+            (self.target / "external-link").symlink_to(external, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows did not grant symbolic-link creation")
+            raise
         install_portable(*self.flat_bundle("0.1.0a43"), self.target)
         self.assertTrue(marker.is_file())
         self.assertFalse((self.target / "external-link").is_symlink())
