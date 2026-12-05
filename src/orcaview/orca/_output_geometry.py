@@ -9,10 +9,9 @@ from ..core._validation import Versioned
 from ..core.elements import ATOMIC_NUMBERS
 from ..core.models import Atom, Molecule
 from ..core.units import BOHR_IN_ANGSTROM
-from ._output_rows import OutputRows
+from ._output_rows import NUMBER as _NUMBER, OutputRows
 
 
-_NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[EeDd][+-]?[0-9]+)?"
 _INT = r"[+-]?[0-9]{1,18}"
 _ELEMENT = r"[A-Z][a-z]?"
 _DASHES = re.compile(r"-{3,}")

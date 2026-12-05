@@ -4,7 +4,7 @@ import re
 
 from ._solvents import SOLVENT_ROWS
 from ._advanced_methods import LIBXC_PURE, LIBXC_HYBRID
-from ._block_catalog import uses_numerical_frequencies
+from ._block_catalog import uses_numerical_frequencies as uses_numerical_frequencies
 from ._dft_methods import DFT_METHOD_GROUPS
 from .methods import DISPERSION_RECIPES
 

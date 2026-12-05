@@ -9,10 +9,12 @@ from ..core._validation import Versioned
 from ..core.models import Atom
 from ._output_geometry import (
     OutputIssue, _COORDINATE_HEADING, _DASHES, _ELEMENT, _NUMBER, _coordinate_headings, _electronic_state,
-    _finite, _geometry, _input_echo, _table, bohr_nuclear_charges, cartesian_atoms,
-    reported_geometry,
+    _finite, _geometry, _input_echo, _table,
 )
-from ._output_rows import OutputRows
+from .log_sections import BANNER
+from ._output_rows import (
+    ABNORMAL_END, ENERGY_HEADING, FINAL_ENERGY, JOB_DIRECTIVE, NORMAL_END, OPTIMIZATION_EVENT, SCF_EVENT, OutputRows,
+)
 
 
 _POPULATION_ROW = re.compile(rf"([0-9]{{1,18}})\s+({_ELEMENT})\s*:\s*({_NUMBER})(?:\s+({_NUMBER}))?")
@@ -22,15 +24,6 @@ _ECHO_TASK_BLOCK = re.compile(r"%(?:COMPOUND|MD|NEB)\b", re.I)
 _TOTAL_RUN_TIME = re.compile(
     r"TOTAL RUN TIME:\s+[0-9]+ days?\s+[0-9]+ hours?\s+[0-9]+ minutes?\s+[0-9]+ seconds?\s+[0-9]+ msec",
     re.I,
-)
-_SCF_EVENT = re.compile(
-    r"\**\s*SCF (?:(?P<converged>CONVERGED AFTER\s+[0-9]+\s+CYCLES?)|"
-    r"(?:NOT CONVERGED|DID NOT CONVERGE)(?:\s+AFTER\s+[0-9]+\s+CYCLES?)?[.!]?)\s*\**", re.I,
-)
-_OPTIMIZATION_EVENT = re.compile(
-    r"\**\s*(?:(?P<converged>THE OPTIMIZATION HAS CONVERGED)|THE OPTIMIZATION HAS NOT CONVERGED|"
-    r"(?:THE )?OPTIMIZATION DID NOT CONVERGE(?: BUT REACHED THE MAXIMUM NUMBER OF)?|"
-    r"MAXIMUM NUMBER OF OPTIMIZATION CYCLES REACHED)[.!]?\s*\**", re.I,
 )
 _OTHER_TASK_KEYS = frozenset(
     "OPT NORMALOPT TIGHTOPT LOOSEOPT VERYTIGHTOPT COPT L-OPT OPTTS SCAN IRC NEB NEB-TS NEB-CI MD DOCKER "
@@ -68,15 +61,15 @@ class NativeOutputEvidence(Versioned):
 
 
 def _energy(output):
-    entries = list(output.matches("F", r"FINAL\s+SINGLE\s+POINT\s+ENERGY\b\s*(.*)"))
+    entries = output.line_numbers("F", ENERGY_HEADING)
     if not entries:
         return None, None, OutputIssue("missing_energy", "No final single-point energy was found.")
-    heading, match = entries[0]
+    heading = entries[0]
     if len(entries) > 1:
-        return None, heading, OutputIssue("ambiguous_energy", "Multiple final single-point energies were found.", entries[1][0])
-    value = re.fullmatch(rf"({_NUMBER})(?:\s+(?:EH|HARTREE))?", match[1], re.I)
+        return None, heading, OutputIssue("ambiguous_energy", "Multiple final single-point energies were found.", entries[1])
+    value = FINAL_ENERGY.fullmatch(output.rows[heading - 1])
     try:
-        if value is None:
+        if value is None or value[2]:
             raise ValueError
         return _finite(value[1]), heading, None
     except ValueError:
@@ -142,26 +135,22 @@ def _echo_has_other_task(echo):
 def parse_native_output(text: str) -> NativeOutputEvidence:
     """Identify an unambiguous, converged single-job ORCA 6.1.x energy and frame."""
     output = OutputRows(text.split("\n"))
-    banners = output.line_numbers("O", r"\*\s*O\s+R\s+C\s+A\s*\*")
+    banners = output.line_numbers("O", BANNER)
     versions = list(output.matches("P", r"PROGRAM\s+VERSION\s+(\S+)(?:\s+.*)?"))
-    normal_lines = output.line_numbers("O", r"\**\s*ORCA\s+TERMINATED\s+NORMALLY\s*\**")
-    abnormal_lines = output.line_numbers(
-        "O", r"\**\s*ORCA\s+(?:FINISHED\s+BY\s+ERROR\s+TERMINATION|TERMINATED\s+ABNORMALLY)(?:\s+.*|\**)",
-    )
+    normal_lines = output.line_numbers("O", NORMAL_END)
+    abnormal_lines = output.line_numbers("OE", ABNORMAL_END)
     single_point = output.line_numbers("S", r"\**\s*SINGLE\s+POINT\s+CALCULATION\s*\**")
     angstrom, bohr, unsupported_units = _coordinate_headings(output)
     echoes = _input_echo(output)
     echoed_other_tasks = [line for line, echo in echoes if _echo_has_other_task(echo)]
-    job_directives = output.line_numbers("C$", r"\**\s*(?:COMPOUND JOB\b.*|\$\s*NEW_JOB\b.*)")
-    job_directives += [line for line, echo in echoes if re.match(r"\$\s*NEW_JOB\b|%COMPOUND\b", echo, re.I)]
+    job_directives = output.line_numbers("CJ$%|", JOB_DIRECTIVE)
     other_tasks = output.line_numbers(
         "GVANRMI", r"\**\s*(?:GEOMETRY OPTIMIZATION\b.*|VIBRATIONAL FREQUENCIES\b.*|"
         r"(?:ANALYTICAL|NUMERICAL) FREQUENCY\b.*|RELAXED SURFACE SCAN\b.*|"
         r"MOLECULAR DYNAMICS\b.*|IRC CALCULATION\b.*|NEB CALCULATION\b.*)",
     ) + echoed_other_tasks
-    scf_events = [(line, bool(match["converged"])) for line, match in output.matches("S", _SCF_EVENT)]
-    optimization_events = [(line, bool(match["converged"]))
-                           for line, match in output.matches("TOM", _OPTIMIZATION_EVENT)]
+    scf_events = output.convergence_events("SW", SCF_EVENT)
+    optimization_events = output.convergence_events("TOM", OPTIMIZATION_EVENT)
 
     version_line, program_version = (versions[0][0], versions[0][1][1]) if versions else (None, None)
     scf_line, scf = scf_events[-1] if scf_events else (None, None)

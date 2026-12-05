@@ -239,6 +239,9 @@ class NativeResultsTests(unittest.TestCase):
              False, True, "abnormal_termination"),
             ("explicit nonconvergence", self.change_line("SCF CONVERGED AFTER", "* SCF NOT CONVERGED *"),
              True, False, "scf_unconverged"),
+            ("ignored SCF failure", self.change_line("SCF CONVERGED AFTER",
+             "Warning (ORCA_LEANSCF): the SCF did not converge, but SCFConvIgnored is TRUE."),
+             True, False, "scf_unconverged"),
             ("echoed success", self.change_line("SCF CONVERGED AFTER", "| 7> # SCF CONVERGED AFTER 8 CYCLES"),
              True, None, "missing_scf_convergence"),
         )

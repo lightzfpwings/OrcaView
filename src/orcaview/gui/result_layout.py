@@ -230,5 +230,5 @@ def build_result_layout(panel):
     panel.spectra.currentItemChanged.connect(panel._spectrum_changed)
     panel.log_table.doubleClicked.connect(panel._open_frequency_row)
     panel.log_table.horizontalScrollBar().rangeChanged.connect(panel._fit_result_table)
-    panel.atoms.itemSelectionChanged.connect(panel._table_selected)
+    panel.atoms.selection_changed.connect(panel._table_selected)
     panel.viewport.selection_changed.connect(panel._viewport_selected)

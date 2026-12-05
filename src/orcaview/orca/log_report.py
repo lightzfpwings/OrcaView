@@ -8,7 +8,8 @@ from orcaview.core._validation import finite_number, integer, nonempty
 from orcaview.core.provenance import ArtifactRef
 from .irc import IrcPath, parse_irc_paths
 from .log_input import LogInputSettings, log_input_settings
-from .log_properties import LogProperty, OptimizationFrame, _CYCLE_CONTEXT, parse_log_properties, ranked_properties
+from ._output_rows import ABNORMAL_END, NORMAL_END, calculation_after_termination
+from .log_properties import LogProperty, OptimizationFrame, _CYCLE_CONTEXT, _read_properties, ranked_properties
 from .log_sections import SUBJOB, job_sections
 from .log_spectra import SpectrumTable, parse_log_spectra
 from .neb import NebPath, parse_neb_paths
@@ -88,30 +89,35 @@ def parse_log_report(lines, artifact, *, sections=None):
     properties, tables, normal_modes, optimization_frames = [], [], [], []
     irc_paths, neb_paths = [], []
     for n, (start, end) in enumerate(sections, 1):
-        section = lines[start:end]
+        section = lines if start == 0 and end == len(lines) else lines[start:end]
         frames = []
-        props = parse_log_properties(section, optimization_frames=frames)
+        props = _read_properties(section, frames)
         spectra = parse_log_spectra(section)
         printed = SUBJOB.fullmatch(lines[start])
         step = f"Job {(printed[1] if printed else n)}" if len(sections) > 1 else ""
         normal_modes.extend(parse_normal_modes(section, start, step))
         irc_paths.extend(parse_irc_paths(section, start, step))
         neb_paths.extend(parse_neb_paths(section, start, step))
-        optimization_frames.extend(replace(frame, energy_line=frame.energy_line + start,
-                                           geometry_line=frame.geometry_line + start) for frame in frames)
-        properties.extend(replace(p, line=p.line + start, context=" · ".join(filter(None, (step, p.context))))
-                          for p in props)
-        tables.extend(replace(t, source_line=t.source_line + start, title=" · ".join(filter(None, (step, t.title))))
-                      for t in spectra)
-    normal = re.compile(r"\s*\**\s*ORCA TERMINATED NORMALLY\s*\**\s*", re.I)
-    failure = re.compile(r"\s*\**\s*ORCA (?:finished by error termination|terminated abnormally)\b", re.I)
+        if start:
+            frames = (replace(f, energy_line=f.energy_line + start, geometry_line=f.geometry_line + start)
+                      for f in frames)
+        optimization_frames.extend(frames)
+        if start or step:
+            props = (replace(p, line=p.line + start, context=" · ".join(filter(None, (step, p.context))))
+                     for p in props)
+            spectra = (replace(t, source_line=t.source_line + start, title=" · ".join(filter(None, (step, t.title))))
+                       for t in spectra)
+        properties.extend(props)
+        tables.extend(spectra)
     final_start = sections[-1][0] if sections else 0
-    normal_lines = [i for i in range(final_start, len(lines)) if normal.fullmatch(lines[i])]
+    last_normal = next((i + 1 for i in range(len(lines) - 1, final_start - 1, -1)
+                        if NORMAL_END.fullmatch(lines[i].strip())), None)
     last_data_line = max([p.line for p in properties] + [t.source_line for t in tables]
                          + [point.line for path in (*irc_paths, *neb_paths) for point in path.points], default=0)
-    if any(failure.match(line) for line in lines):
+    if any(ABNORMAL_END.fullmatch(line.strip()) for line in lines):
         status = "Abnormal termination recorded"
-    elif normal_lines and normal_lines[-1] + 1 >= last_data_line:
+    elif (last_normal is not None and last_normal >= last_data_line
+          and not calculation_after_termination(lines, last_normal)):
         status = "Normal termination"
     else:
         status = "Normal termination not recorded"

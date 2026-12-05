@@ -142,9 +142,7 @@ Occup= 2
         self.assertEqual((hydroxyl.charge, hydroxyl.multiplicity), (0, 2))
 
     def test_compact_lobe_next_to_a_diffuse_fragment_is_resampled_and_closed(self):
-        try:
-            import numpy
-        except ImportError:
+        if orbital_surface.np is None:
             self.skipTest("Desktop refinement requires NumPy")
         wave = wave_from_bytes(b"""[Molden Format]
 [Atoms] AU

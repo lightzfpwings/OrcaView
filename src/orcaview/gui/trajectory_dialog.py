@@ -10,7 +10,7 @@ from orcaview.gui.view_controls import axis_view_controls, reset_view_button
 from orcaview.gui.viewport import MoleculeViewport
 from orcaview.core.provenance import ArtifactRef, Provenance
 from orcaview.i18n import tr
-from orcaview.application.result_frames import FrameSelection, result_frame_selection
+from orcaview.application.result_frames import FrameSelection
 
 
 class FramePreview(QWidget):

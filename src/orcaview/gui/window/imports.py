@@ -1,8 +1,6 @@
 """Run cancellable file reads and present imported structures, results and trajectories."""
 
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from pathlib import Path
 from threading import Event
 
@@ -11,12 +9,12 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from orcaview.i18n import diagnostic_text, tr
 from orcaview.application.archive_import import open_archive_coordinates
+from orcaview.application.result_frames import frame_task_parameters
 from orcaview.application.session import Session
 from orcaview.application.structure_import import (
     OpenedStructure, OpenedTrajectory, PeriodicFile, PreparedMolden, PreparedRDKit, open_file_format,
     prepare_gbw_open, prepare_rdkit_open, read_structure_file,
 )
-from orcaview.core.models import CalculationSpec
 from orcaview.gui.gbw_dialog import GbwOpenDialog
 from orcaview.gui.result_display import report_text
 from orcaview.gui.result_import import LogJobChoices, SummaryView, active_log_job, read_log_for_input
@@ -149,35 +147,18 @@ class FileImportActions:
         return True
 
     def _frame_task_settings(self, selection):
-        molecule = selection.record.molecule
         current = self.session.molecule
-        spec = self.session.calculation
         report = self.foundation_panel.log_report
         from_log = report is not None and report.source in selection.provenance.parents
-        # A separate report borrows settings only from the job that produced this frame.
+        settings = report.settings_for_job(selection.job) if from_log else None
         separate_log = from_log and (self.session.log_report is not report or not current.atoms
                                      or active_log_job(self.session) != selection.job)
-        settings = report.settings_for_job(selection.job) if separate_log else None
         if separate_log:
-            spec = CalculationSpec()
-        if not separate_log and self.input_preview.pending:
+            return frame_task_parameters(selection, settings=settings)
+        spec = self.session.calculation
+        if self.input_preview.pending:
             current, _, spec, _ = parse_preview(self.input_preview.toPlainText(), current, spec)
-        if settings is not None and settings.calculation is not None:
-            spec = settings.calculation
-        if settings is not None and settings.charge is not None and settings.multiplicity is not None:
-            electronic_state = settings.charge, settings.multiplicity
-        elif not separate_log and Counter(a.element for a in molecule.atoms) == Counter(a.element for a in current.atoms):
-            electronic_state = current.charge, current.multiplicity
-        else:
-            try:
-                molecule.validate()
-            except ValueError:
-                electrons = replace(molecule, charge=0).electron_count
-                molecule = replace(molecule, charge=0, multiplicity=1 + electrons % 2)
-            electronic_state = molecule.charge, molecule.multiplicity
-        molecule = replace(molecule, charge=electronic_state[0], multiplicity=electronic_state[1])
-        molecule.validate()
-        return molecule, spec
+        return frame_task_parameters(selection, current=current, calculation=spec, settings=settings)
 
     def _show_trajectory(self, path, result):
         if self._trajectory_dialog is not None:

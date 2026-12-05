@@ -11,7 +11,7 @@ from orcaview.io.molden_orbitals import MolecularOrbital
 from orcaview.results._numeric import _check_cancel
 
 
-from .field_catalog import METHODS, SPACE_METHODS
+from .field_catalog import METHODS as METHODS, SPACE_METHODS
 
 
 @lru_cache(maxsize=32)

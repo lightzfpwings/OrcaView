@@ -1,6 +1,7 @@
 """Machine-readable result and spectrum exports through the application entry point."""
 
 import csv
+from importlib.util import find_spec
 from io import StringIO
 import json
 import os
@@ -82,9 +83,7 @@ class ResultsCommandsTest(unittest.TestCase):
         self.assertEqual(list(csv.reader(StringIO(p.stdout)))[1:], [["1000.0", "2.0"], ["1100.0", "1.0"]])
 
     def test_quiet_offscreen_spectrum_export(self):
-        try:
-            import PySide6
-        except ImportError:
+        if find_spec("PySide6") is None:
             self.skipTest("Requires optional Qt renderer")
         out = self.root / "ir.png"
         p = self.invoke("spectrum", self.raw, "--format", "png", "--table", 1, "--no-reverse",
@@ -136,9 +135,7 @@ class ResultsCommandsTest(unittest.TestCase):
         for flags in (("--table", 1, "--element", "He"), ("--table", 1, "--reference-ppm", "nan"), ("--table", 2)):
             p = self.invoke("spectrum", nmr, "--format", "curve", *flags)
             self.assertNotEqual(p.returncode, 0)
-        try:
-            import PySide6
-        except ImportError:
+        if find_spec("PySide6") is None:
             return
         for table in (1, 2):
             out = self.root / f"nmr-{table}.png"

@@ -4,7 +4,9 @@ from pathlib import Path
 import unittest
 
 from orcaview.core.models import Atom, CalculationSpec, Molecule
+from orcaview.core.provenance import ArtifactRef
 from orcaview.orca.input import render_input
+from orcaview.orca.log_report import parse_log_report
 from orcaview.orca.output import parse_output
 
 
@@ -32,6 +34,36 @@ class InputTests(unittest.TestCase):
 
 
 class OutputTests(unittest.TestCase):
+    def test_echo_comments_and_free_text_are_not_calculation_evidence(self):
+        markers = ("SCF CONVERGED AFTER 3 CYCLES", "FINAL SINGLE POINT ENERGY -75", "ORCA TERMINATED NORMALLY",
+                   "ORCA finished by error termination", "THE OPTIMIZATION HAS CONVERGED")
+        for prefix in ("| 1> # ", "Comment: ", "# "):
+            with self.subTest(prefix=prefix):
+                summary = parse_output("\n".join(prefix + row for row in markers))
+                self.assertEqual(summary.status, "incomplete")
+                self.assertIsNone(summary.scf_converged)
+                self.assertIsNone(summary.optimization_converged)
+                self.assertIsNone(summary.final_energy_hartree)
+
+    def test_final_energy_requires_the_whole_number_and_carries_its_convergence_warning(self):
+        before = "SCF CONVERGED AFTER 3 CYCLES\nFINAL SINGLE POINT ENERGY -11\n"
+        def summary(row):
+            return parse_output(before + row + "\nORCA TERMINATED NORMALLY")
+        for token in ("-7.2D+", "NaN", "-10kcal", ""):
+            with self.subTest(token=token):
+                result = summary("FINAL SINGLE POINT ENERGY " + token)
+                self.assertIsNone(result.final_energy_hartree)
+                self.assertEqual(result.status, "needs_review")
+        result = summary("final single point energy -1.2d+01 Eh (Wavefunction not fully converged!)")
+        self.assertEqual(result.final_energy_hartree, -12)
+        self.assertIs(result.scf_converged, False)
+        self.assertEqual(result.status, "unconverged")
+
+    def test_truncated_appended_scf_is_visible_in_the_detailed_report(self):
+        text = "FINAL SINGLE POINT ENERGY -75\nORCA TERMINATED NORMALLY\nSCF ITERATIONS\n"
+        report = parse_log_report(text, ArtifactRef.from_bytes(text.encode(), "orca-out"))
+        self.assertEqual(report.status, "Normal termination not recorded")
+
     def test_real_orca611_single_jobs_with_compound_author_credit(self):
         archive = Path(__file__).resolve().parents[1] / "artifacts/public/validation/ORCA-6.1.1-macOS-arm64"
         for case, job_type, status, energy in (
@@ -52,6 +84,7 @@ class OutputTests(unittest.TestCase):
             "                                COMPOUND JOB MainJOB ",
             "                                COMPOUND JOB  1 ",
             "**** COMPOUND JOB ****",
+            "*** $new_job ***",
             "|  8>  %compound",
             "| 20>  $new_job",
         ):
@@ -99,6 +132,10 @@ class OutputTests(unittest.TestCase):
         summary = parse_output("SCF CONVERGED AFTER 3 CYCLES\nSCF DID NOT CONVERGE\nORCA TERMINATED NORMALLY")
         self.assertFalse(summary.scf_converged)
         self.assertEqual(summary.status, "unconverged")
+        archive = Path(__file__).resolve().parents[1] / "artifacts/public/validation/ORCA-6.1.1-macOS-arm64"
+        compound = parse_output((archive / "compound-wb97m2/job.out").read_text())
+        self.assertIs(compound.scf_converged, False)
+        self.assertEqual(compound.status, "needs_review")
 
     def test_frequency_is_not_fully_validated(self):
         summary = parse_output("SCF CONVERGED AFTER 3 CYCLES\nFINAL SINGLE POINT ENERGY -75\nORCA TERMINATED NORMALLY", "FREQ")
@@ -119,10 +156,12 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(summary.status, "needs_review")
 
     def test_error_after_earlier_normal_termination_is_failed(self):
-        text = "SCF CONVERGED AFTER 3 CYCLES\nFINAL SINGLE POINT ENERGY -75\nORCA TERMINATED NORMALLY\nORCA finished by error termination in ORCA_SCF"
-        summary = parse_output(text)
-        self.assertTrue(summary.normal_termination)
-        self.assertEqual(summary.status, "failed")
+        text = "SCF CONVERGED AFTER 3 CYCLES\nFINAL SINGLE POINT ENERGY -75\nORCA TERMINATED NORMALLY\n"
+        for message in ("ORCA finished by error termination in ORCA_SCF", "ERROR TERMINATION: SCF failed"):
+            with self.subTest(message=message):
+                summary = parse_output(text + message)
+                self.assertTrue(summary.normal_termination)
+                self.assertEqual(summary.status, "failed")
 
     def test_multiple_banners_with_unfinished_tail_need_review(self):
         text = "* O   R   C   A *\nSCF CONVERGED AFTER 3 CYCLES\nFINAL SINGLE POINT ENERGY -75\nORCA TERMINATED NORMALLY\n* O   R   C   A *\nSCF ITERATIONS"

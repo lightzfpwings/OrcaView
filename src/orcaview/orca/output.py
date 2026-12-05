@@ -1,18 +1,14 @@
 """Extract normal termination, SCF convergence and geometry convergence independently."""
 
 from dataclasses import dataclass
-import math
-import re
 from typing import Optional, Tuple
 
-
-# ORCA also mentions "Compound Job" in the author credits of single jobs.
-# Match a job heading or an input directive, optionally in a numbered input echo.
-_MULTI_JOB_MARKER = re.compile(
-    r"^[ \t]*(?:(?:\*+[ \t]*)?COMPOUND[ \t]+JOB\b|"
-    r"(?:\|[ \t]*\d+>[ \t]*)?(?:\$[ \t]*NEW_JOB\b|%COMPOUND\b))",
-    re.MULTILINE,
+from ._output_geometry import _finite
+from ._output_rows import (
+    ABNORMAL_END, ENERGY_HEADING, FINAL_ENERGY, JOB_DIRECTIVE, NORMAL_END, OPTIMIZATION_EVENT, SCF_EVENT,
+    VERSION_ROW, OutputRows, calculation_after_termination,
 )
+from .log_sections import BANNER
 
 
 @dataclass(frozen=True)
@@ -30,46 +26,39 @@ def parse_output(text: str, job_type: str = "SP") -> OutputSummary:
     from ..core.methods import ALL_JOBS, FREQUENCY_JOBS, OPTIMIZATION_JOBS, PATH_JOBS
     if job_type not in ALL_JOBS:
         raise ValueError("Unknown job type")
-    upper = text.upper()
-    normal = "ORCA TERMINATED NORMALLY" in upper
+    output = OutputRows(text.splitlines())
+    normal_lines = output.line_numbers("O", NORMAL_END)
+    normal = bool(normal_lines)
+    explicit_error = any(output.matches("OE", ABNORMAL_END))
+    scf_events = output.convergence_events("SW", SCF_EVENT)
+    scf_line, scf = scf_events[-1] if scf_events else (0, None)
+    opt_events = output.convergence_events("TOM", OPTIMIZATION_EVENT)
+    optimization = opt_events[-1][1] if opt_events else None
+    energy_lines = output.line_numbers("F", ENERGY_HEADING)
+    energy_line = energy_lines[-1] if energy_lines else 0
     warnings = []
-    # Use the last explicit evidence so a successful retry supersedes earlier failures.
-    scf_events = []
-    for pattern, value in ((r"SCF\s+CONVERGED\s+AFTER", True), (r"SCF\s+NOT\s+CONVERGED|SCF\s+DID\s+NOT\s+CONVERGE", False)):
-        scf_events.extend((match.start(), value) for match in re.finditer(pattern, upper))
-    scf = max(scf_events)[1] if scf_events else None
-    optimization_events = []
-    for pattern, value in ((r"THE OPTIMIZATION HAS CONVERGED", True), (r"THE OPTIMIZATION HAS NOT CONVERGED|OPTIMIZATION DID NOT CONVERGE|MAXIMUM NUMBER OF OPTIMIZATION CYCLES REACHED", False)):
-        optimization_events.extend((match.start(), value) for match in re.finditer(pattern, upper))
-    optimization = max(optimization_events)[1] if optimization_events else None
-    energies = re.findall(r"FINAL SINGLE POINT ENERGY\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[DEde][+-]?\d+)?)", text)
-    energy = float(energies[-1].replace("D", "E").replace("d", "e")) if energies else None
-    if energy is not None and not math.isfinite(energy):
-        energy = None
-        warnings.append("The final energy is nonfinite and cannot be used as a calculation result.")
-    explicit_error = bool(re.search(
-        r"ORCA\s+FINISHED\s+BY\s+ERROR\s+TERMINATION|ORCA\s+TERMINATED\s+ABNORMALLY|ERROR\s+TERMINATION",
-        upper,
-    ))
-    banner_count = len(re.findall(r"(?m)^\s*\*\s*O\s+R\s+C\s+A\s*\*\s*$", upper))
-    version_count = len(re.findall(r"\bPROGRAM\s+VERSION\s+\d", upper))
-    last_normal = upper.rfind("ORCA TERMINATED NORMALLY")
-    # Calculation evidence after termination may belong to an incomplete appended job.
-    trailing_calculation = normal and bool(re.search(
-        r"SCF\s+(?:ITERATIONS|CONVERGED\s+AFTER|NOT\s+CONVERGED|DID\s+NOT\s+CONVERGE)|FINAL SINGLE POINT ENERGY|PROGRAM\s+VERSION\s+\d",
-        upper[last_normal + len("ORCA TERMINATED NORMALLY"):],
-    ))
-    multiple_jobs = (
-        upper.count("ORCA TERMINATED NORMALLY") > 1
-        or banner_count > 1
-        or version_count > 1
-        or _MULTI_JOB_MARKER.search(upper) is not None
-        or trailing_calculation
-    )
+    energy = None
+    if energy_line:
+        match = FINAL_ENERGY.fullmatch(output.rows[energy_line - 1])
+        if match:
+            try:
+                energy = _finite(match[1])
+            except ValueError:
+                pass
+            if match[2] and energy_line >= scf_line:
+                scf = False
+        if energy is None:
+            warnings.append("The final single-point energy is not a finite Hartree value.")
+
+    banners = output.line_numbers("O", BANNER)
+    versions = output.line_numbers("P", VERSION_ROW)
+    trailing = normal and calculation_after_termination(output.rows, normal_lines[-1])
+    multiple_jobs = (len(normal_lines) > 1 or len(banners) > 1 or len(versions) > 1 or trailing
+                     or any(output.matches("CJ$%|", JOB_DIRECTIVE)))
     if multiple_jobs:
         warnings.append("Multiple jobs or subsequent calculations were detected. Their dependencies have not been verified.")
     if explicit_error:
-        warnings.append("An abnormal termination was found after an earlier normal termination.")
+        warnings.append("Abnormal termination recorded")
     needs_optimization = job_type in OPTIMIZATION_JOBS
     has_frequency = job_type in FREQUENCY_JOBS
     is_path_job = job_type in PATH_JOBS

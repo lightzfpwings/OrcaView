@@ -8,7 +8,7 @@ from unittest.mock import patch
 from orcaview.application.project import load_project, save_project
 from orcaview.core.results import DatasetAxis
 from orcaview.gui.result_import import read_native_session
-from orcaview.orca._native_output import reported_geometry
+from orcaview.orca._output_geometry import reported_geometry
 from orcaview.orca.populations import population_columns
 from orcaview.core.models import Molecule
 

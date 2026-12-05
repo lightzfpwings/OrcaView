@@ -1,7 +1,5 @@
 """Shared desktop-format document loading and atomic command-line output."""
 
-from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 import sys
 
@@ -49,27 +47,17 @@ def read_echoed_input(path, selector=None):
 
 
 def session_from_result_frame(session, number, calculation=None):
-    from orcaview.application.result_frames import select_result_frame
+    from orcaview.application.result_frames import frame_task_parameters, select_result_frame
     report = session.log_report
     if report is None:
         raise ValueError("This source has no trajectory or result frames.")
     selected = select_result_frame(report, number)
-    molecule = selected.record.molecule
     same_job = bool(session.molecule.atoms) and active_log_job(session) == selected.job
-    settings = report.settings_for_job(selected.job)
-    if same_job and Counter(a.element for a in session.molecule.atoms) == Counter(a.element for a in molecule.atoms):
-        molecule = replace(molecule, charge=session.molecule.charge, multiplicity=session.molecule.multiplicity)
-    elif settings and settings.charge is not None and settings.multiplicity is not None:
-        molecule = replace(molecule, charge=settings.charge, multiplicity=settings.multiplicity)
-    else:
-        try:
-            molecule.validate()
-        except ValueError:
-            electrons = replace(molecule, charge=0).electron_count
-            molecule = replace(molecule, charge=0, multiplicity=1 + electrons % 2)
-    spec = session.calculation if same_job else (settings.calculation if settings else None)
+    molecule, spec = frame_task_parameters(selected, current=session.molecule if same_job else None,
+                                           calculation=calculation or (session.calculation if same_job else None),
+                                           settings=report.settings_for_job(selected.job))
     doc = MoleculeDocument.from_molecule(molecule, selected.provenance, source_unit=selected.record.source_unit)
-    return Session.from_document(doc, calculation or spec or CalculationSpec(), "")
+    return Session.from_document(doc, spec, "")
 
 
 def load_session(path, *, finite=False, calculation=None, allow_trajectory=False, log_for_input=False,

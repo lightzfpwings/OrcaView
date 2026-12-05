@@ -9,7 +9,7 @@ from ..core._validation import finite_number, integer, require_tuple
 from ..core.models import Atom
 from ..core.provenance import ArtifactRef
 from ._output_geometry import _COORDINATE_HEADING, _DASHES, _NUMBER, _finite, cartesian_atoms
-from .log_properties import _FINAL
+from ._output_rows import FINAL_ENERGY
 
 
 _MODULE = "intrinsic reaction coordinate calculation"
@@ -132,7 +132,7 @@ def _initial_state(lines, start, module, expected_atoms):
         if line.strip("* ").casefold() == _SUMMARY or _DIRECTION.fullmatch(line.strip("* ")):
             break
         if energy_line is None:
-            match = _FINAL.fullmatch(line)
+            match = FINAL_ENERGY.fullmatch(line)
             if match:
                 try:
                     energy = _finite(match[1])
@@ -148,7 +148,7 @@ def _initial_state(lines, start, module, expected_atoms):
             headings[unit] = index + 1
             if unit == "angstrom":
                 break
-        elif _FINAL.fullmatch(line):
+        elif FINAL_ENERGY.fullmatch(line):
             break
     if energy_line is None:
         return None

@@ -14,7 +14,6 @@ from orcaview.orca.log_spectra import SpectrumTable
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PySide6.QtGui import QImage
-    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
     from orcaview.gui.file_dialogs import set_document_directory
     from orcaview.gui.spectrum_image_dialog import SpectrumImageDialog
@@ -327,7 +326,9 @@ class SpectrumPlotTests(unittest.TestCase):
         def settle():
             deadline = time.monotonic() + 15
             while self.preview._sampler.running is not None and time.monotonic() < deadline:
-                QTest.qWait(20)
+                self.app.processEvents()
+                # Release the GIL so a Python worker can complete between GUI events.
+                time.sleep(.005)
             self.assertIsNone(self.preview._sampler.running)
 
         settle()

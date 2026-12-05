@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from orcaview.orca.log_spectra import SpectrumTable, parse_log_spectra
 from orcaview.results.broadening import broaden_spectrum, spectrum_range, stick_spectrum
@@ -78,6 +79,19 @@ class PrintedSticksTests(unittest.TestCase):
 
 
 class BroadeningTests(unittest.TestCase):
+    def test_dense_signed_profiles_agree_with_dependency_free_sampling(self):
+        from orcaview.results import _numeric
+        peaks = tuple((i / 16, (i % 7 - 3) / 3) for i in range(-76, 77))
+        for shape in ("gaussian", "lorentzian", "pseudo-voigt"):
+            with self.subTest(shape=shape):
+                options = dict(shape=shape, points=1201, x_range=(-3., 3.), normalize=True)
+                actual = broaden_spectrum(peaks, .5, **options)
+                with patch.object(_numeric, "np", None):
+                    expected = broaden_spectrum(peaks, .5, **options)
+                self.assertEqual([x for x, _ in actual], [x for x, _ in expected])
+                for (_, a), (_, b) in zip(actual, expected):
+                    self.assertAlmostEqual(a, b, delta=2e-13)
+
     def test_all_profiles_have_prescribed_width_and_peak_height(self):
         for kind in ("gaussian", "lorentzian", "pseudo-voigt"):
             with self.subTest(shape=kind):
@@ -133,7 +147,7 @@ class BroadeningTests(unittest.TestCase):
         self.assertEqual((min(zoomed), max(zoomed)), (900, 905))
 
     def test_invalid_numeric_settings(self):
-        for args, kw in [(((), 0), {}), ((((2, float("inf")),), 2), {}),
+        for args, kw in [(((), 0), {}), ((((2, float("inf")),), 2), {}), ((((2, 10**500),), 2), {}),
                          ((((2, 3),), 2), {"shape": "unknown"}),
                          ((((2, 3),), 2), {"x_range": (2, 1)}),
                          ((((2, 3),), 2), {"points": 1}),

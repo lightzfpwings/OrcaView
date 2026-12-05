@@ -50,7 +50,9 @@ class DesignTargetTests(unittest.TestCase):
         QTest.mouseMove(self.panel.windowHandle(), widget.mapTo(self.panel, point.toPoint()))
         self.app.processEvents()
 
-    def click(self, widget, point, modifier=Qt.KeyboardModifier.NoModifier):
+    def click(self, widget, point, modifier=None):
+        if modifier is None:
+            modifier = Qt.KeyboardModifier.NoModifier
         QTest.mouseClick(widget, Qt.MouseButton.LeftButton, modifier, point.toPoint())
         self.app.processEvents()
 

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 
-from orcaview.core.models import Molecule
+from orcaview.core.models import CalculationSpec, Molecule
 from orcaview.core.provenance import ArtifactRef, Provenance
 from orcaview.io.structure_record import StructureRecord
 from orcaview.orca.irc import IrcPoint
@@ -18,6 +19,28 @@ class FrameSelection:
     record: StructureRecord
     provenance: Provenance
     job: str = ""
+
+
+def frame_task_parameters(selection, *, current=None, calculation=None, settings=None):
+    """Resolve a continuation frame's electronic state and method for both front ends."""
+    molecule = selection.record.molecule
+    source = None
+    if current is not None and Counter(a.element for a in current.atoms) == Counter(a.element for a in molecule.atoms):
+        source = current
+    elif settings is not None and settings.charge is not None and settings.multiplicity is not None:
+        source = settings
+    if source is not None:
+        molecule = replace(molecule, charge=source.charge, multiplicity=source.multiplicity)
+    try:
+        molecule.validate()
+    except ValueError:
+        if source is not None:
+            raise
+        neutral = replace(molecule, charge=0)
+        molecule = replace(neutral, multiplicity=1 + neutral.electron_count % 2)
+        molecule.validate()
+    spec = calculation or (settings.calculation if settings is not None else None) or CalculationSpec()
+    return molecule, spec
 
 
 def result_frame_selection(molecule, frame, report_source, energy_line, job, *, energy_source=None):

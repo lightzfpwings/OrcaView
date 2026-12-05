@@ -6,6 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import orcaview
 
@@ -17,7 +18,7 @@ FINDER = bytes.fromhex("0000000142756431") + bytes(64)
 @unittest.skipUnless(hasattr(os, "fwalk") and hasattr(os, "O_NOFOLLOW"), "POSIX directory descriptors")
 class CacheCleanupTests(unittest.TestCase):
     def test_preview_apply_and_protected_paths(self):
-        with TemporaryDirectory() as temp:
+        with TemporaryDirectory() as temp, patch.object(sys, "pycache_prefix", None):
             root = Path(temp) / "checkout"
             root.mkdir()
             subprocess.run(["git", "init", "-q", root], check=True)

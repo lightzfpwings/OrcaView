@@ -48,7 +48,9 @@ def axis_ticks(low, high, count):
         return [low, high]
     start = math.ceil(low / step)
     stop = math.floor(high / step)
-    ticks = [i * step for i in range(start, stop + 1)]
+    # Neighboring ticks can round to the same binary64 value on a nearly flat curve.
+    candidates = (i * step for i in range(start, stop + 1))
+    ticks = list(dict.fromkeys(tick for tick in candidates if low <= tick <= high))
     return ticks or [low, high]
 
 

@@ -3,6 +3,7 @@
 from importlib.util import find_spec
 from dataclasses import replace
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -146,6 +147,14 @@ class OptimizationHistoryTests(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("PySide6"), "requires Qt")
 class OptimizationCurveUiTests(unittest.TestCase):
+    def test_adjacent_representable_energies_produce_distinct_axis_ticks(self):
+        from orcaview.gui.energy_plot import energy_axis
+        low, high, ticks, labels = energy_axis((-76., math.nextafter(-76., 0.)))
+        self.assertLess(low, high)
+        self.assertEqual(ticks, sorted(set(ticks)))
+        self.assertTrue(all(low <= tick <= high for tick in ticks))
+        self.assertEqual(len(labels), len(ticks))
+
     def test_selecting_plot_points_and_switching_units(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtCore import Qt

@@ -37,7 +37,10 @@ def _unit(label):
 
 
 def _finite(value):
-    return type(value) in (float, int) and math.isfinite(value)
+    try:
+        return type(value) in (float, int) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _convert(position, source, destination):
@@ -172,31 +175,22 @@ def broaden_spectrum(peaks, fwhm, *, shape="gaussian", mix=0.5, normalize=False,
                 if len(anchors) > 100_000:
                     raise ValueError("Too many narrow peaks to resolve. Choose a smaller x range or a larger FWHM.")
         grid = sorted(anchors)
-    result = [0.0] * len(grid)
-    gaussian_constant = -4 * math.log(2)
     # Refuse an impractically dense interactive plot before spending minutes
     # in the GUI thread. Gaussian support is local; Lorentzian wings span the
     # whole grid, including lines whose centers are outside the selected range.
     work = 0
-    for center, _ in active:
-        start = bisect_left(grid, center - 16 * fwhm)
-        stop = bisect_right(grid, center + 16 * fwhm)
-        work += (len(grid) if lorentz else 0) + (stop - start if lorentz < 1 else 0)
-        if work > 12_000_000:
-            raise ValueError("Spectrum sampling is too dense. Narrow the x range or use fewer sampling points.")
+    windows = []
     for center, strength in active:
-        if lorentz:
-            for i, x in enumerate(grid):
-                z = 2 * ((x - center) / fwhm)
-                result[i] += (lorentz * strength) / (1 + z * z)
+        # At 16 FWHM the Gaussian is below 10^-308 of its peak height.
+        start = stop = 0
         if lorentz < 1:
-            # At 16 FWHM the Gaussian is below 10^-308 of its peak height.
             start = bisect_left(grid, center - 16 * fwhm)
             stop = bisect_right(grid, center + 16 * fwhm)
-            height = (1 - lorentz) * strength
-            for i in range(start, stop):
-                z = (grid[i] - center) / fwhm
-                result[i] += height * math.exp(gaussian_constant * z * z)
+        work += (len(grid) if lorentz else 0) + stop - start
+        if work > 12_000_000:
+            raise ValueError("Spectrum sampling is too dense. Narrow the x range or use fewer sampling points.")
+        windows.append((center, strength, start, stop))
+    result = _sum_lines(grid, windows, fwhm, lorentz, work)
     if not all(map(math.isfinite, result)):
         raise ValueError("The summed spectrum exceeds the available numeric range.")
     if normalize:
@@ -204,3 +198,35 @@ def broaden_spectrum(peaks, fwhm, *, shape="gaussian", mix=0.5, normalize=False,
         if maximum:
             result = [y / maximum for y in result]
     return tuple(zip(grid, result))
+
+
+def _sum_lines(grid, windows, fwhm, lorentz, work):
+    gaussian_constant = -4 * math.log(2)
+    if work >= 100_000:
+        from ._numeric import np
+        if np is not None:
+            # Accumulate in the printed order, keeping at most one peak's samples in memory.
+            x = np.asarray(grid, dtype=float)
+            result = np.zeros(len(grid))
+            with np.errstate(over="ignore", under="ignore"):
+                for center, strength, start, stop in windows:
+                    if lorentz:
+                        z = 2 * ((x - center) / fwhm)
+                        result += (lorentz * strength) / (1 + z * z)
+                    if start < stop:
+                        z = (x[start:stop] - center) / fwhm
+                        result[start:stop] += ((1 - lorentz) * strength) * np.exp(gaussian_constant * z * z)
+            return result.tolist()
+
+    result = [0.0] * len(grid)
+    for center, strength, start, stop in windows:
+        if lorentz:
+            for i, x in enumerate(grid):
+                z = 2 * ((x - center) / fwhm)
+                result[i] += (lorentz * strength) / (1 + z * z)
+        if start < stop:
+            height = (1 - lorentz) * strength
+            for i in range(start, stop):
+                z = (grid[i] - center) / fwhm
+                result[i] += height * math.exp(gaussian_constant * z * z)
+    return result

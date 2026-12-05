@@ -1,7 +1,6 @@
 """Batch project import, input generation and local ORCA execution."""
 
 from dataclasses import replace
-import json
 from pathlib import Path
 import sys
 

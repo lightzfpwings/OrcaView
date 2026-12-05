@@ -10,7 +10,7 @@ from orcaview.core.models import Atom
 from orcaview.core.provenance import ArtifactRef
 from ._output_geometry import _COORDINATE_HEADING, _DASHES, _NUMBER, _finite, cartesian_atoms
 from .irc import _HARTREE_TO_KCAL_MOL
-from .log_properties import _FINAL
+from ._output_rows import FINAL_ENERGY
 
 
 _MODULE = "NUDGED ELASTIC BAND CALCULATION"
@@ -124,8 +124,8 @@ def neb_iteration_logs(lines):
 
 def _read_summary(lines, start, end, offset):
     header = None
-    for index in range(start + 1, min(end, start + 9)):
-        if header := _TABLE.fullmatch(lines[index]):
+    for header_index in range(start + 1, min(end, start + 9)):
+        if header := _TABLE.fullmatch(lines[header_index]):
             break
     if header is None:
         return (), False
@@ -134,7 +134,7 @@ def _read_summary(lines, start, end, offset):
     previous = -1
     seen_ts = False
     complete = False
-    for index in range(index + 1, end):
+    for index in range(header_index + 1, end):
         row = row_pattern.fullmatch(lines[index])
         if row is None:
             complete = not lines[index] or bool(_DASHES.fullmatch(lines[index]))
@@ -238,7 +238,7 @@ def _logged_geometries(lines, start, summary, count):
             if heading := _COORDINATE_HEADING.fullmatch(line):
                 unit = heading.lastgroup
                 coordinate_headers[unit] = None if unit in coordinate_headers else index + 1
-            elif match := _FINAL.fullmatch(line):
+            elif match := FINAL_ENERGY.fullmatch(line):
                 active = None
                 angstrom, bohr = coordinate_headers.get("angstrom"), coordinate_headers.get("bohr")
                 if all(coordinate_headers.values()) and "unsupported" not in coordinate_headers and (angstrom or bohr):

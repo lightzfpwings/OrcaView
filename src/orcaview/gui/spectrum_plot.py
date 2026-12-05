@@ -17,10 +17,7 @@ from orcaview.i18n import tr
 from orcaview.results.nmr import ShieldingSpectrum, default_shape, plot_source, shielding_elements
 from orcaview.results.spectrum_profile import PlotProfile, PlotStyle
 
-from orcaview.gui.spectrum_figure import (
-    PROFILE_SHAPES, SpectrumFigure, axis_ticks, choose_spectrum_image, draw_traces, plot_title, save_spectrum_figure,
-)
-from orcaview.gui.spectrum_sampler import ProfileSampler
+from orcaview.gui.spectrum_figure import PROFILE_SHAPES, SpectrumFigure, save_spectrum_figure
 
 
 class _PlotSpinBox(DecimalField):

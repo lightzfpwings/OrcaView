@@ -71,8 +71,8 @@ class ResultWorkspaceTests(unittest.TestCase):
         return document, data
 
     def _row_ids(self):
-        return [self.panel.atoms.item(row, 0).data(Qt.ItemDataRole.UserRole)
-                for row in range(self.panel.atoms.rowCount())]
+        return [self.panel.atoms.model().index(row, 0).data(Qt.ItemDataRole.UserRole)
+                for row in range(self.panel.atoms.model().rowCount())]
 
     def _source_files(self):
         lines = [line.split("  ", 1) for line in self.panel.evidence.toPlainText().splitlines()
@@ -211,7 +211,7 @@ class ResultWorkspaceTests(unittest.TestCase):
         self.assertIn(dict(energy.provenance.parameters)["energy_line"], self.panel.details.text())
         self.assertEqual(self._source_files(), [(str(NATIVE_SAMPLE), 'ORCA output file (.out)')])
         self.assertEqual(self.panel.selected_snapshot.ref, energy.geometry)
-        headers = [self.panel.atoms.horizontalHeaderItem(c).text() for c in range(self.panel.atoms.columnCount())]
+        headers = [self.panel.atoms.model().headerData(c, Qt.Orientation.Horizontal) for c in range(self.panel.atoms.model().columnCount())]
         self.assertNotIn('Stable ID', headers)
         self.assertEqual(set(self._row_ids()), set(document.resolve(energy.geometry).atom_ids))
 
@@ -311,7 +311,7 @@ class ResultWorkspaceTests(unittest.TestCase):
             self.assertIn("Mulliken", self.panel.details.text())
             by_id = dict(zip(charges.axes[0].ids, charges.values))
             for row, atom_id in enumerate(self._row_ids()):
-                self.assertEqual(float(self.panel.atoms.item(row, 2).text()), by_id[atom_id])
+                self.assertEqual(float(self.panel.atoms.model().index(row, 2).data()), by_id[atom_id])
 
             expected = document.records()
             with patch.object(QFileDialog, "getSaveFileName", return_value=(str(project), "")):
@@ -350,7 +350,7 @@ class ResultWorkspaceTests(unittest.TestCase):
         self.assertIn(0.0, by_id.values())
         self.assertIn(None, by_id.values())
         for row, atom_id in enumerate(self._row_ids()):
-            cell = self.panel.atoms.item(row, 2).text()
+            cell = self.panel.atoms.model().index(row, 2).data()
             if by_id[atom_id] is None:
                 self.assertIn('Missing', cell)
             else:
@@ -373,16 +373,16 @@ class ResultWorkspaceTests(unittest.TestCase):
         row = next(row for row, atom_id in enumerate(frame.atom_ids)
                    if frame.index_of(atom_id) != document.head.index_of(atom_id))
         table.selectRow(row)
-        for column in range(table.columnCount()):
-            table.scrollToItem(table.item(row, column))
+        for column in range(table.model().columnCount()):
+            table.scrollTo(table.model().index(row, column))
             center = header.sectionViewportPosition(column) + header.sectionSize(column) // 2
             point = QPoint(center, header.height() // 2)
             self.assertTrue(header.viewport().rect().contains(point))
             for _ in range(2):
                 QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=point)
                 self.assertEqual(self._row_ids(), list(frame.atom_ids))
-        self.assertEqual([table.item(i, 0).text() for i in range(table.rowCount())], ["1", "2", "3"])
-        self.assertEqual([table.item(i, 2).text() for i in range(table.rowCount())],
+        self.assertEqual([table.model().index(i, 0).data() for i in range(table.model().rowCount())], ["1", "2", "3"])
+        self.assertEqual([table.model().index(i, 2).data() for i in range(table.model().rowCount())],
                          [str(by_id[atom_id]) for atom_id in frame.atom_ids])
         self.assertEqual(self.panel.viewport.selected, [row])
         self.assertEqual(self.panel.selection_context.geometry, frame.ref)
@@ -468,8 +468,8 @@ class ResultWorkspaceTests(unittest.TestCase):
         self.panel.refresh_document()
         self._choose_dataset(whole)
         self.assertEqual(set(self._row_ids()), set(whole.axes[0].ids))
-        for row in range(self.panel.atoms.rowCount()):
-            self.assertIn('Missing', self.panel.atoms.item(row, 2).text())
+        for row in range(self.panel.atoms.model().rowCount()):
+            self.assertIn('Missing', self.panel.atoms.model().index(row, 2).data())
         self.assertIn(whole.missing_reason, self.panel.details.text())
 
     def test_invalid_output_and_project_reference_leave_active_document_and_file_intact(self):

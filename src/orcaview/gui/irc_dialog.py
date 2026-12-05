@@ -3,18 +3,19 @@
 import math
 from pathlib import PurePath
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHeaderView,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from orcaview.application.result_frames import result_frame_selection
 from orcaview.core.models import Molecule
+from orcaview.gui.energy_plot import EnergyPlot, energy_axis
 from orcaview.gui.result_display import report_text
 from orcaview.gui.result_table import enable_table_copy
-from orcaview.gui.spectrum_figure import axis_ticks
-from orcaview.gui.trajectory_dialog import FramePreview, result_frame_selection
+from orcaview.gui.trajectory_dialog import FramePreview
 from orcaview.i18n import tr
 
 
@@ -28,41 +29,14 @@ def _step_ticks(start, end, count):
     return range(first, math.floor(end) + 1, interval)
 
 
-class _IrcPlot(QWidget):
-    selected = Signal(int)
-    activated = Signal(int)
-
+class _IrcPlot(EnergyPlot):
     def __init__(self):
-        super().__init__()
-        self.setMinimumSize(325, 210)
-        self.setAccessibleName(tr("IRC energy profile"))
-        self.points = ()
+        super().__init__(tr("IRC energy profile"))
         self.positive_direction = ""
-        self.row = -1
-        self.locations = []
 
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        try:
-            self._draw(painter)
-        finally:
-            painter.end()
-
-    def _draw(self, painter):
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), Qt.GlobalColor.white)
-        self.locations = []
-        if not self.points:
-            return
-
+    def _draw_points(self, painter):
         energies = [point.energy for point in self.points]
-        low, high = min(energies), max(energies)
-        pad = (high - low) * .1 if high > low else max(abs(high) * 1.e-9, 1.e-6)
-        low, high = low - pad, high + pad
-        energy_ticks = axis_ticks(low, high, 5)
-        spacing = energy_ticks[1] - energy_ticks[0] if len(energy_ticks) > 1 else high - low
-        decimals = min(14, max(0, 1 - math.floor(math.log10(spacing))))
-        labels = [f"{value:.{decimals}f}" for value in energy_ticks]
+        low, high, energy_ticks, labels = energy_axis(energies)
         fm = painter.fontMetrics()
         left = max(fm.horizontalAdvance(label) for label in labels) + 17
         area = QRectF(left, 33, max(1, self.width() - left - 34), self.height() - 104)
@@ -132,27 +106,6 @@ class _IrcPlot(QWidget):
         if steps[-1] > 0:
             painter.drawText(directions, Qt.AlignmentFlag.AlignRight | align_middle, self.positive_direction)
         painter.drawText(directions.translated(0, 20), center, tr("IRC step"))
-
-    def _point_at(self, event):
-        if event.button() != Qt.MouseButton.LeftButton or not self.locations:
-            return None
-        distances = [(pos - event.position()).manhattanLength() for pos in self.locations]
-        closest = distances.index(min(distances))
-        return closest if distances[closest] < 15 else None
-
-    def mousePressEvent(self, event):
-        if (row := self._point_at(event)) is not None:
-            self.selected.emit(row)
-            event.accept()
-            return
-        super().mousePressEvent(event)
-
-    def mouseDoubleClickEvent(self, event):
-        if (row := self._point_at(event)) is not None:
-            self.activated.emit(row)
-            event.accept()
-            return
-        super().mouseDoubleClickEvent(event)
 
 
 class IrcDialog(QDialog):

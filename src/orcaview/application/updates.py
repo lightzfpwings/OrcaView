@@ -77,7 +77,8 @@ def _read(url, *, limit, cancelled, api=False):
                 raise UpdateError("The GitHub release information exceeds the size limit.")
             return data, response.headers.get("Link", "")
     except HTTPError as exc:
-        exc.close()
+        if exc.fp is not None:
+            exc.close()
         raise UpdateError(f"GitHub returned HTTP {exc.code}.") from exc
     except (OSError, HTTPException) as exc:
         raise UpdateError(f"Could not read GitHub release information: {exc}") from exc

@@ -1,20 +1,21 @@
 """Browse an ORCA NEB band and a separately refined transition state."""
 
-from math import ceil, floor, log10
+from math import ceil
 from pathlib import PurePath
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from orcaview.application.result_frames import result_frame_selection
 from orcaview.core.models import Molecule
+from orcaview.gui.energy_plot import EnergyPlot, energy_axis
 from orcaview.gui.result_display import report_text
 from orcaview.gui.result_table import enable_table_copy
-from orcaview.gui.spectrum_figure import axis_ticks
-from orcaview.gui.trajectory_dialog import FramePreview, result_frame_selection
+from orcaview.gui.trajectory_dialog import FramePreview
 from orcaview.i18n import tr
 
 
@@ -24,41 +25,14 @@ def _source_name(source, fallback):
     return fallback
 
 
-class _BandPlot(QWidget):
-    selected = Signal(int)
-    activated = Signal(int)
-
+class _BandPlot(EnergyPlot):
     def __init__(self):
-        super().__init__()
-        self.setMinimumSize(325, 210)
-        self.setAccessibleName(tr("NEB energy profile"))
-        self.points = ()
-        self.locations = []
+        super().__init__(tr("NEB energy profile"))
         self.relative = True
-        self.row = -1
 
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        try:
-            self._draw(painter)
-        finally:
-            painter.end()
-
-    def _draw(self, painter):
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), Qt.GlobalColor.white)
-        self.locations = []
-        if not self.points:
-            return
-
+    def _draw_points(self, painter):
         energies = [point.relative_energy if self.relative else point.energy for point in self.points]
-        low, high = min(energies), max(energies)
-        pad = (high - low) * .1 if high > low else max(abs(high) * 1.e-9, 1.e-6)
-        low, high = low - pad, high + pad
-        ticks = axis_ticks(low, high, 5)
-        spacing = ticks[1] - ticks[0] if len(ticks) > 1 else high - low
-        decimals = min(14, max(0, 1 - floor(log10(spacing))))
-        labels = [f"{value:.{decimals}f}" for value in ticks]
+        low, high, ticks, labels = energy_axis(energies)
         fm = painter.fontMetrics()
         left = max(fm.horizontalAdvance(label) for label in labels) + 17
         area = QRectF(left, 33, max(1, self.width() - left - 35), self.height() - 86)
@@ -125,28 +99,6 @@ class _BandPlot(QWidget):
             painter.setPen(QPen(QColor("#236e83"), 1.6))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(self.locations[self.row], 7, 7)
-
-    def _point_at(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and self.locations:
-            distances = [(point - event.position()).manhattanLength() for point in self.locations]
-            closest = distances.index(min(distances))
-            if distances[closest] < 15:
-                return closest
-        return None
-
-    def mousePressEvent(self, event):
-        if (row := self._point_at(event)) is not None:
-            self.selected.emit(row)
-            event.accept()
-        else:
-            super().mousePressEvent(event)
-
-    def mouseDoubleClickEvent(self, event):
-        if (row := self._point_at(event)) is not None:
-            self.activated.emit(row)
-            event.accept()
-        else:
-            super().mouseDoubleClickEvent(event)
 
 
 class NebDialog(QDialog):

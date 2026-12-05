@@ -126,6 +126,8 @@ class SelectionContext(Versioned):
     def indices(self, snapshot: GeometrySnapshot) -> Tuple[int, ...]:
         if snapshot.ref != self.geometry:
             raise ValueError("The selection and snapshot reference different geometries")
+        if not self.atom_ids:
+            return ()
         lookup = {atom_id: i for i, atom_id in enumerate(snapshot.atom_ids)}
         try:
             return tuple(lookup[atom_id] for atom_id in self.atom_ids)

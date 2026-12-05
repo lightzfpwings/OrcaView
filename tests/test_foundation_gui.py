@@ -8,7 +8,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtCore import QPersistentModelIndex, QPoint, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel
     from orcaview.core.provenance import Provenance
@@ -55,11 +55,11 @@ class FoundationGuiTests(unittest.TestCase):
         self.assertEqual(tabs.tabText(tabs.currentIndex()), 'Result')
         inspector = self.panel.inspector_tabs
         self.assertEqual([inspector.tabText(i) for i in range(inspector.count())], ['Overview', 'Source details'])
-        first_atom = self.panel.atoms.item(0, 0)
+        first_atom = QPersistentModelIndex(self.panel.atoms.model().index(0, 0))
         for _ in range(2):
             tabs.setCurrentIndex(0)
             tabs.setCurrentWidget(self.panel)
-            self.assertIs(self.panel.atoms.item(0, 0), first_atom)
+            self.assertTrue(first_atom.isValid())
 
         tabs.setCurrentIndex(0)
         frame = document.add_frame(head.ref, "late-frame", head.molecule, head.atom_ids, Provenance("fixture"))
@@ -81,13 +81,13 @@ class FoundationGuiTests(unittest.TestCase):
         self.assertEqual(self.panel.selected_snapshot, frame)
         self.assertNotEqual(frame.ref, head.ref)
         self.assertEqual(self.panel.viewport.molecule, frame.molecule)
-        self.assertEqual(self.panel.atoms.rowCount(), len(frame.atom_ids))
-        displayed_ids = tuple(self.panel.atoms.item(row, 0).data(Qt.ItemDataRole.UserRole)
-                              for row in range(self.panel.atoms.rowCount()))
+        self.assertEqual(self.panel.atoms.model().rowCount(), len(frame.atom_ids))
+        displayed_ids = tuple(self.panel.atoms.model().index(row, 0).data(Qt.ItemDataRole.UserRole)
+                              for row in range(self.panel.atoms.model().rowCount()))
         self.assertEqual(displayed_ids, frame.atom_ids)
         by_id = dict(zip(data.axes[0].ids, data.values))
         for row, atom_id in enumerate(displayed_ids):
-            shown = self.panel.atoms.item(row, 2).text()
+            shown = self.panel.atoms.model().index(row, 2).data()
             if by_id[atom_id] is None:
                 self.assertIn('Missing', shown)
             else:
@@ -103,7 +103,7 @@ class FoundationGuiTests(unittest.TestCase):
         table = self.panel.atoms
         table.selectRow(0)
         self.app.processEvents()
-        atom_id = table.item(0, 0).data(Qt.ItemDataRole.UserRole)
+        atom_id = table.model().index(0, 0).data(Qt.ItemDataRole.UserRole)
         frame = document.resolve(data.geometry)
         self.assertEqual(self.panel.viewport.selected, [frame.index_of(atom_id)])
 
@@ -115,7 +115,7 @@ class FoundationGuiTests(unittest.TestCase):
         QTest.mouseClick(self.panel.viewport, Qt.MouseButton.LeftButton,
                          Qt.KeyboardModifier.NoModifier, QPoint(round(x), round(y)))
         self.app.processEvents()
-        selected_ids = {table.item(item.row(), 0).data(Qt.ItemDataRole.UserRole)
+        selected_ids = {table.model().index(item.row(), 0).data(Qt.ItemDataRole.UserRole)
                         for item in table.selectionModel().selectedRows()}
         self.assertEqual(selected_ids, {atom_id})
 
@@ -153,9 +153,9 @@ class FoundationGuiTests(unittest.TestCase):
         evidence = self.panel.evidence.toPlainText()
         self.panel.inspector_tabs.setCurrentIndex(1)
         for row, modifier in enumerate((Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier)):
-            item = table.item(row, 0)
-            table.scrollToItem(item)
-            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, table.visualItemRect(item).center())
+            index = table.model().index(row, 0)
+            table.scrollTo(index)
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, modifier, table.visualRect(index).center())
             if row == 0:
                 self.assertFalse(measurement.isVisibleTo(overview))
         check_pair(frame)
@@ -197,20 +197,20 @@ class FoundationGuiTests(unittest.TestCase):
             self.assertEqual(table.columnWidth(4), table.columnWidth(5))
             for row, atom in enumerate(frame.molecule.atoms):
                 for column in (0, 1):
-                    self.assertEqual(table.item(row, column).textAlignment(), Qt.AlignmentFlag.AlignCenter)
-                self.assertEqual([table.item(row, col).text() for col in (3, 4, 5)],
+                    self.assertEqual(table.model().index(row, column).data(Qt.ItemDataRole.TextAlignmentRole), Qt.AlignmentFlag.AlignCenter)
+                self.assertEqual([table.model().index(row, col).data() for col in (3, 4, 5)],
                                  [f"{value:.6f}" for value in (atom.x, atom.y, atom.z)])
 
         # These two hydrogen atoms have the same |X|. Compare the rendered
         # numerals so a leading minus cannot shift the decimal point.
         self.assertEqual(frame.molecule.atoms[1].x, -frame.molecule.atoms[2].x)
         table.clearSelection()
-        table.scrollToItem(table.item(2, 3))
+        table.scrollTo(table.model().index(2, 3))
         self.panel.datasets.setFocus()
         self.app.processEvents()
         edges = []
         for row in (1, 2):
-            rect = table.visualItemRect(table.item(row, 3)).adjusted(2, 2, -2, -2)
+            rect = table.visualRect(table.model().index(row, 3)).adjusted(2, 2, -2, -2)
             self.assertTrue(table.viewport().rect().contains(rect))
             image = table.viewport().grab(rect).toImage()
             ink = [x for x in range(image.width()) if any(
@@ -253,9 +253,9 @@ class FoundationGuiTests(unittest.TestCase):
         self.panel.set_document(document)
         self.panel.view_dataset(vector.dataset_id)
         by_id = dict(zip(vector.axes[0].ids, vector.values))
-        for row in range(self.panel.atoms.rowCount()):
-            atom_id = self.panel.atoms.item(row, 0).data(Qt.ItemDataRole.UserRole)
-            self.assertEqual(self.panel.atoms.item(row, 2).text(), str(by_id[atom_id]))
+        for row in range(self.panel.atoms.model().rowCount()):
+            atom_id = self.panel.atoms.model().index(row, 0).data(Qt.ItemDataRole.UserRole)
+            self.assertEqual(self.panel.atoms.model().index(row, 2).data(), str(by_id[atom_id]))
         self.panel.view_dataset(scalar.dataset_id)
         self.assertIn(str(2**60 + 3), self.panel.details.text())
 

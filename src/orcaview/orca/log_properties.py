@@ -9,6 +9,7 @@ from orcaview.core._validation import integer
 from orcaview.core.models import Atom
 from orcaview.core.provenance import ArtifactRef
 from ._output_geometry import _COORDINATE_HEADING, _NUMBER, _finite, cartesian_atoms
+from ._output_rows import FINAL_ENERGY
 
 
 @dataclass(frozen=True)
@@ -59,8 +60,6 @@ _STAGE_END = re.compile(
     r"|ORCA (?:TERMINATED NORMALLY|TERMINATED ABNORMALLY|FINISHED BY ERROR TERMINATION\b.*)", re.I,
 )
 _JOIN = " · "
-_FINAL = re.compile(rf"FINAL SINGLE POINT ENERGY\s+({_NUMBER})(?:\s+Eh)?"
-                    r"(?:\s+\((Wavefunction not fully converged)!?\))?", re.I)
 _SCF = re.compile(rf"Total Energy\s*:\s*({_NUMBER})\s+Eh(?:\s+{_NUMBER}\s+eV)?", re.I)
 _MP2 = re.compile(rf"((?:RI-|DLPNO-|SCS-)?MP2) CORRELATION ENERGY\s*:\s*({_NUMBER})\s+Eh", re.I)
 _SOLVENT = re.compile(rf"(CPCM Dielectric|SMD CDS \(Gcds\))\s*:\s*({_NUMBER})\s+Eh(?:\s+{_NUMBER}\s+eV)?", re.I)
@@ -297,6 +296,10 @@ def _thermochemistry(lines, start, temperature, stage):
 
 def parse_log_properties(lines: Union[str, Sequence[str]], *, optimization_frames=None) -> Tuple[LogProperty, ...]:
     """Collect one job's properties and optionally its energy-linked coordinate frames."""
+    return ranked_properties(_read_properties(lines, optimization_frames))
+
+
+def _read_properties(lines, optimization_frames):
     if isinstance(lines, str):
         lines = lines.splitlines()
     lines = [line.strip() for line in lines]
@@ -333,7 +336,7 @@ def parse_log_properties(lines: Union[str, Sequence[str]], *, optimization_frame
             items.extend(_orbitals(lines, i, stage))
         elif m := _THERMO.fullmatch(line):
             items.extend(_thermochemistry(lines, i, m[1], stage))
-        elif m := _FINAL.fullmatch(line):
+        elif m := FINAL_ENERGY.fullmatch(line):
             context = _context(energy_stage, "Wavefunction not fully converged" if m[2] else "")
             item = _property("Electronic energy", "Final single-point energy", m[1], "Eh", i, context)
             items.append(item)
@@ -375,4 +378,4 @@ def parse_log_properties(lines: Union[str, Sequence[str]], *, optimization_frame
                 ambiguous_geometry |= expected_atoms is not None and expected_atoms != count
                 expected_atoms = count
 
-    return ranked_properties(item for item in items if item is not None)
+    return (item for item in items if item is not None)

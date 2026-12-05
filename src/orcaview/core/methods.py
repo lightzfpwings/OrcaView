@@ -3,12 +3,18 @@
 from dataclasses import dataclass
 from typing import Tuple
 
-from ._advanced_methods import ADVANCED_ALIASES, ADVANCED_GROUPS, check_extrapolation_basis, dispersion_options
+from ._advanced_methods import (
+    ADVANCED_ALIASES, ADVANCED_GROUPS, check_extrapolation_basis, dispersion_options as dispersion_options,
+)
 from ._dft_methods import DFT_METHOD_ALIASES, DFT_METHOD_GROUPS, DLPNO_DFT_GROUP, DLPNO_DOUBLE_HYBRIDS, EXTRA_DFT_GROUPS
-from ._state_catalog import DOUBLE_HYBRID_RESPONSE
-from ._state_methods import (ACTIVE_SPACE_METHODS, ELECTRON_CHANNEL_METHODS, EXCITED_STATE_METHODS,
-                            REFERENCE_FUNCTIONAL_METHODS, RESPONSE_FUNCTIONALS,
-                            STATE_METHOD_ALIASES, STATE_METHOD_GROUPS)
+from ._state_catalog import (
+    ACTIVE_SPACE_METHODS as ACTIVE_SPACE_METHODS,
+    ELECTRON_CHANNEL_METHODS as ELECTRON_CHANNEL_METHODS,
+    EXCITED_STATE_METHODS as EXCITED_STATE_METHODS,
+    REFERENCE_FUNCTIONAL_METHODS as REFERENCE_FUNCTIONAL_METHODS,
+    DOUBLE_HYBRID_RESPONSE, STATE_METHOD_ALIASES, STATE_METHOD_GROUPS,
+)
+from ._state_methods import RESPONSE_FUNCTIONALS as RESPONSE_FUNCTIONALS
 from ._wavefunction_methods import (
     CANONICAL_MDCI, EXTRA_NDO_GROUPS, METHOD_ELEMENTS, METHOD_MAX_Z, OTHER_METHOD_GROUPS, RI_CANONICAL_CC,
 )

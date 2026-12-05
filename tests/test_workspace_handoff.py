@@ -114,7 +114,7 @@ class WorkspaceHandoffTests(unittest.TestCase):
             self.assertEqual(prompt.call_count, 3)
             self.assertTrue(result.result_contents.isHidden())
             self.assertFalse(result.design_button.isEnabled())
-            self.assertEqual((result.datasets.rowCount(), result.atoms.rowCount(), result.spectra.topLevelItemCount()),
+            self.assertEqual((result.datasets.rowCount(), result.atoms.model().rowCount(), result.spectra.topLevelItemCount()),
                              (0, 0, 0))
             result.view_dataset(dataset_id)
             self.assertIsNone(result.selection_context)

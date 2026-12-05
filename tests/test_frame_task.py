@@ -29,6 +29,30 @@ class NewFrameTaskTests(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_frame_preserves_its_printed_ion_state_after_editing_the_composition(self):
+        from orcaview.application.result_frames import select_result_frame
+        from orcaview.application.session import Session
+        from orcaview.cli_io import session_from_result_frame
+        from orcaview.core.models import Atom, Molecule
+        from orcaview.gui.main_window import MainWindow
+
+        original = load_session(REAL_OPT)
+        settings = replace(original.log_report.input_settings[0], charge=1, multiplicity=2)
+        report = replace(original.log_report, input_settings=(settings,))
+        current = Session(Molecule("Helium", (Atom("He", 0, 0, 0),)), replace(original.calculation, maxcore_mb=640),
+                          log_report=report)
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.session = current
+        window.foundation_panel.set_log_report(report)
+        frame = select_result_frame(report, 1)
+        molecule, spec = window._frame_task_settings(frame)
+        cli = session_from_result_frame(current, 1)
+        self.assertEqual((molecule.charge, molecule.multiplicity), (1, 2))
+        self.assertEqual(molecule, cli.molecule)
+        self.assertEqual(spec, cli.calculation)
+        self.assertEqual(spec.maxcore_mb, 640)
+
     def test_trajectory_button_transfers_selected_frame_without_resetting_parameters(self):
         from orcaview.application.session import Session
         from orcaview.core.models import CalculationSpec

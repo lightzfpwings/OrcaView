@@ -1,7 +1,7 @@
 """Browse calculation results and their corresponding molecular geometries."""
 
 from PySide6.QtCore import QItemSelectionModel, QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QTableWidgetItem, QWidget
+from PySide6.QtWidgets import QWidget
 
 from orcaview.core.snapshots import SelectionContext
 from orcaview.editing.coordinates import CoordinateDefinition, measure
@@ -102,7 +102,7 @@ class FoundationPanel(ResultReportView, QWidget):
         with QSignalBlocker(self.datasets), QSignalBlocker(self.spectra), QSignalBlocker(self.atoms):
             self.datasets.setRowCount(0)
             self.spectra.clear()
-            self.atoms.setRowCount(0)
+            self.atoms.set_snapshot(None)
         self.viewport.set_molecule(None)
         self._populations = ()
         self._population_id = None
@@ -197,7 +197,7 @@ class FoundationPanel(ResultReportView, QWidget):
         if data is not None and any(d.dataset_id == data.dataset_id for d in self._populations):
             self._population_id = data.dataset_id
         self._display_population(self._population_id, self._population_style)
-        title = self._populate_atoms(snapshot, data)
+        title = self.atoms.set_snapshot(snapshot, data)
         self._select_ids(previous_ids)
         return title
 
@@ -229,48 +229,6 @@ class FoundationPanel(ResultReportView, QWidget):
             self._display_population(self._population_id, self._population_style)
         dialog.deleteLater()
 
-    def _populate_atoms(self, snapshot, data):
-        atom_axis = data is not None and len(data.shape) == 1 and data.axes[0].kind == "atom"
-        ids = set(data.axes[0].ids) if atom_axis else set()
-        values = dict(zip(data.axes[0].ids, data.values)) if atom_axis and data.values is not None else {}
-        self.atoms.setUpdatesEnabled(False)
-        self.atoms.blockSignals(True)
-        self.atoms.setRowCount(len(snapshot.atom_ids))
-        self.atoms.setColumnHidden(2, not atom_axis)
-        self.atoms.setHorizontalHeaderItem(2, QTableWidgetItem(tr("Result / {unit}", unit=data.unit) if atom_axis else tr("Result")))
-        longest_coordinate = 0
-        for row, (atom_id, atom) in enumerate(zip(snapshot.atom_ids, snapshot.molecule.atoms)):
-            value = values.get(atom_id)
-            if not atom_axis:
-                shown = "—"
-            elif atom_id not in ids:
-                shown = tr("Off-axis")
-            elif data.array_ref is not None:
-                shown = tr("Not loaded")
-            else:
-                shown = tr("Missing") if value is None else str(value)
-            coordinates = (atom.x, atom.y, atom.z)
-            formatted = tuple(f"{v:.6f}" for v in coordinates)
-            longest_coordinate = max(longest_coordinate, *map(len, formatted))
-            for column, entry in enumerate((str(row + 1), atom.element, shown, *formatted)):
-                cell = QTableWidgetItem(entry)
-                cell.setData(Qt.ItemDataRole.UserRole, atom_id)
-                if column >= 3:
-                    cell.setFont(self.atoms.coordinate_font)
-                    cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                    cell.setToolTip(str(coordinates[column - 3]))
-                else:
-                    cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                    cell.setToolTip(entry)
-                self.atoms.setItem(row, column, cell)
-        self.atoms.clearSelection()
-        self.atoms.fit_columns(longest_coordinate)
-        self.atoms.blockSignals(False)
-        self.atoms.setUpdatesEnabled(True)
-        if atom_axis:
-            return tr("Per-atom values / {unit}    ·    Coordinates Å", unit=data.unit)
-        return tr("Atomic coordinates / Å")
-
     def _dataset_changed(self, current, previous):
         item = self.datasets.name_item(current)
         if item is None or item == self.datasets.name_item(previous):
@@ -290,7 +248,7 @@ class FoundationPanel(ResultReportView, QWidget):
                 self._show_log_selection("spectrum", index)
 
     def _table_selected(self):
-        selected = [self.atoms.item(index.row(), 0).data(Qt.ItemDataRole.UserRole)
+        selected = [index.data(Qt.ItemDataRole.UserRole)
                     for index in self.atoms.selectionModel().selectedRows()]
         ordered = [atom_id for atom_id in self._selected_ids if atom_id in selected]
         ordered += [atom_id for atom_id in selected if atom_id not in ordered]
@@ -319,7 +277,7 @@ class FoundationPanel(ResultReportView, QWidget):
                 selection.select(self.atoms.model().index(row, 0),
                                  QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
             if rows:
-                self.atoms.scrollToItem(self.atoms.item(rows[-1], 0))
+                self.atoms.scrollTo(self.atoms.model().index(rows[-1], 0))
         self.viewport.selected = list(rows)
         self.viewport.update()
         if len(rows) == 2:

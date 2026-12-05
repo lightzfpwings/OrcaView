@@ -195,7 +195,7 @@ class OpenFileWindowTests(unittest.TestCase):
             else:
                 self.assertEqual(panel.datasets.rowCount(), 0)
                 self.assertEqual(panel.spectra.topLevelItemCount(), 0)
-                self.assertGreater(panel.atoms.rowCount(), 0)
+                self.assertGreater(panel.atoms.model().rowCount(), 0)
             self.assertEqual(panel.datasets.horizontalHeader().isVisible(), has_data)
             self.assertEqual(panel.spectrum_preview.isVisible(), has_data)
 

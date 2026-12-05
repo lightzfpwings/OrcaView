@@ -16,7 +16,7 @@ from orcaview.core.models import CalculationSpec, Molecule
 from orcaview.core.provenance import ArtifactRef, Provenance
 from orcaview.core.results import DatasetAxis, ResultDataset
 from orcaview.io.structure_record import StructureRecord
-from orcaview.orca._native_output import reported_geometry
+from orcaview.orca._output_geometry import reported_geometry
 from orcaview.orca.irc_trajectories import attach_irc_trajectories
 from orcaview.orca.neb_trajectories import attach_neb_trajectories
 from orcaview.orca.optimization_trajectories import attach_optimization_trajectories
@@ -52,10 +52,12 @@ def _add_populations(lines, source, document, frame, geometry_line):
 
 def _read_log_report(path, lines, artifact, sections):
     report = parse_log_report(lines, artifact, sections=sections)
-    return replace(report,
-                   optimization_frames=attach_optimization_trajectories(path, lines, report, sections=sections),
-                   irc_paths=attach_irc_trajectories(path, report.irc_paths),
-                   neb_paths=attach_neb_trajectories(path, report.neb_paths, lines))
+    frames = attach_optimization_trajectories(path, lines, report, sections=sections)
+    irc = attach_irc_trajectories(path, report.irc_paths)
+    neb = attach_neb_trajectories(path, report.neb_paths, lines)
+    if (frames, irc, neb) == (report.optimization_frames, report.irc_paths, report.neb_paths):
+        return report
+    return replace(report, optimization_frames=frames, irc_paths=irc, neb_paths=neb)
 
 
 @dataclass(frozen=True)

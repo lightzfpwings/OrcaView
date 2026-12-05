@@ -137,7 +137,7 @@ def download_update(asset: UpdateAsset, directory: Path, *, progress=None, cance
                 raise
         return target
     except (OSError, HTTPException) as exc:
-        if isinstance(exc, HTTPError):
+        if isinstance(exc, HTTPError) and exc.fp is not None:
             exc.close()
         raise UpdateDownloadError("Cannot download or save the installer. Check your network connection and the selected folder.") from exc
 

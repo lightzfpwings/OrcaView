@@ -11,6 +11,7 @@ import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 import zipfile
 
 from orcaview.application.update_download import (
@@ -90,9 +91,13 @@ class UpdateDownloadTests(unittest.TestCase):
             with self.assertRaises(UpdateCancelled):
                 download_update(asset, self.work, progress=lambda n, total: samples.append(n),
                                 cancelled=lambda: bool(samples and samples[-1] > 0))
-        with patch("orcaview.application.update_download.open_update_url", side_effect=TimeoutError):
-            with self.assertRaises(UpdateDownloadError):
-                download_update(asset, self.work)
+        stream = BytesIO(b"Not found")
+        for error in (TimeoutError(), HTTPError(asset.url, 404, "Not found", {}, None),
+                      HTTPError(asset.url, 404, "Not found", {}, stream)):
+            with self.subTest(error=error), patch("orcaview.application.update_download.open_update_url", side_effect=error):
+                with self.assertRaises(UpdateDownloadError):
+                    download_update(asset, self.work)
+        self.assertTrue(stream.closed)
         self.assertEqual(list(self.work.iterdir()), [])
 
     def test_refuses_invalid_asset_and_preserves_existing_different_file(self):
