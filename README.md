@@ -9,7 +9,7 @@ Build a molecule, prepare an ORCA input file, and inspect the results in the sam
 
 从分子建模、生成 ORCA 输入文件到分析计算结果，都可以在同一个项目中完成。点击优化曲线上的一个点，就能找回该步的结构、能量和原始输出行。已有结果可在本地离线查看。
 
-[**Download Beta 11 · 下载**](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11) · [All releases · 历史版本](https://github.com/lightzfpwings/OrcaView/releases) · [Cite OrcaView · 引用](CITATION.cff) · [MIT License](LICENSE)
+[**Download Beta 11 · 下载**](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11) · [**36 Alpha releases · 全部 Alpha**](HISTORY.md#alpha) · [All releases · 所有版本](https://github.com/lightzfpwings/OrcaView/releases) · [Cite OrcaView · 引用](CITATION.cff) · [MIT License](LICENSE)
 
 This is the download and update repository for **[lightzfpwings/OrcaView](https://github.com/lightzfpwings/OrcaView)**. Other projects with the same name are maintained separately.<br>
 本项目由 **lightzfpwings** 维护，与其他账户下的同名项目相互独立。反馈问题或引用软件时，请注明仓库地址和完整版本号。
@@ -56,8 +56,18 @@ Use **Help → Check for Updates…**. Before updating, close other OrcaView win
 
 ## Project history and citation · 项目沿革与引用
 
-This project released Alpha 24 on **2026-11-20**. The [Beta 5 archive](https://github.com/lightzfpwings/OrcaView-Releases/releases/tag/v0.1.0b5) dates to 2026-12-07. Use the [current release list](https://github.com/lightzfpwings/OrcaView/releases) for downloads.<br>
-本项目的 Alpha 24 发布于 2026 年 11 月 20 日。2026 年 12 月 7 日的 Beta 5 保留在兼容仓库中。请从当前仓库下载新版本。
+[**All release dates and changes · 完整版本时间表与更新内容**](HISTORY.md)
+
+Select a version number for downloads and release notes. The first recorded release, [Alpha 24](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a24), dates to **2026-11-20**. The [Beta 5 compatibility download](https://github.com/lightzfpwings/OrcaView-Releases/releases/tag/v0.1.0b5) remains available for older clients.<br>
+点击下表中的编号下载对应版本。Alpha 24 的原发行记录为 **2026 年 11 月 20 日**。历史版本恢复后 GitHub 会显示新的上架时间，原始发行时间见[版本时间表](HISTORY.md)。
+
+| Series · 系列 | Release number · 版本号 |
+| --- | --- |
+| Alpha | [24](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a24) · [37](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a37) · [40](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a40) · [42](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a42) · [43](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a43) · [46](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a46) · [53](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a53) · [54](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a54) · [56](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a56) |
+| Alpha | [57](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a57) · [58](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a58) · [61](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a61) · [63](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a63) · [65](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a65) · [66](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a66) · [70](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a70) · [73](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a73) · [75](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a75) |
+| Alpha | [76](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a76) · [78](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a78) · [79](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a79) · [80](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a80) · [85](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a85) · [87](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a87) · [88](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a88) · [89](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a89) · [90](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a90) |
+| Alpha | [91](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a91) · [92](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a92) · [93](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a93) · [94](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a94) · [95](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a95) · [96](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a96) · [97](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a97) · [98](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a98) · [99](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a99) |
+| Beta | [1](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b1) · [2](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b2) · [3](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b3) · [4](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b4) · [5](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b5) · [6](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b6) · [7](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b7) · [8](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b8) · [9](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b9) · [10](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b10) · [11](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11) |
 
 Please cite the version used in your work. 引用时请使用实际运行的版本及对应链接。
 
