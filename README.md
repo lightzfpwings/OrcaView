@@ -5,6 +5,9 @@
 **Desktop GUI and command-line tools for ORCA quantum chemistry**<br>
 **ORCA 量子化学图形界面与命令行工具**
 
+> **OrcaView 于 2026 年 11 月 20 日首次发布** · **First released on 20 November 2026**<br>
+> [Alpha 24 · 首发记录](HISTORY.md#first-release) · [Alpha 89 · GH Archive 公开记录（2026-12-01，UTC+8）](HISTORY.md#gh-archive) · [原始归档 · Raw archive](https://data.gharchive.org/2026-11-30-16.json.gz)
+
 Build a molecule, prepare an ORCA input file, and inspect the results in the same project. Select a point on the optimization curve to recover its geometry, energy and original log line. Explore molecular orbitals, electrostatic potential and spectra offline.
 
 从分子建模、生成 ORCA 输入文件到分析计算结果，都可以在同一个项目中完成。点击优化曲线上的一个点，就能找回该步的结构、能量和原始输出行。已有结果可在本地离线查看。
@@ -58,8 +61,8 @@ Use **Help → Check for Updates…**. Before updating, close other OrcaView win
 
 [**All release dates and changes · 完整版本时间表与更新内容**](HISTORY.md)
 
-Select a version number for downloads and release notes. The first recorded release, [Alpha 24](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a24), dates to **2026-11-20**. The [Beta 5 compatibility download](https://github.com/lightzfpwings/OrcaView-Releases/releases/tag/v0.1.0b5) remains available for older clients.<br>
-点击下表中的编号下载对应版本。Alpha 24 的原发行记录为 **2026 年 11 月 20 日**。历史版本恢复后 GitHub 会显示新的上架时间，原始发行时间见[版本时间表](HISTORY.md)。
+Select a version for downloads and release notes. The [original timestamps](records/release-times.csv) include releases later restored to this repository. [Beta 5](https://github.com/lightzfpwings/OrcaView-Releases/releases/tag/v0.1.0b5) remains available on the older update channel.<br>
+点击下表中的编号下载对应版本。GitHub 对恢复的版本显示重新上架时间，各版本的[原始发布时间](records/release-times.csv)和[第三方归档核对方法](HISTORY.md#gh-archive)可单独查阅。
 
 | Series · 系列 | Release number · 版本号 |
 | --- | --- |

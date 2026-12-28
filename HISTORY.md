@@ -1,14 +1,30 @@
 # OrcaView release history · 版本沿革
 
-[Alpha](#alpha) · [Beta](#beta) · [All releases · 全部发行版](https://github.com/lightzfpwings/OrcaView/releases) · [MIT License](LICENSE)
+[Alpha](#alpha) · [Beta](#beta) · [首发记录 · First release](#first-release) · [GH Archive](#gh-archive) · [原始时间 · CSV](records/release-times.csv) · [All releases · 全部发行版](https://github.com/lightzfpwings/OrcaView/releases) · [MIT License](LICENSE)
 
-Select a version for its release notes, desktop packages, extensions and original SHA-256 manifest. Times are in UTC+8 and follow the earliest GitHub release record for each version. The archive covers Alpha 24 through Beta 11.
+Times are in UTC+8. Select a version for downloads and release notes. [Download the release timeline](records/release-times.csv) to compare the original and current GitHub release IDs and publication times.<br>
+表中列出各版最早的 GitHub 发布时间（UTC+8）。点击版本号查看下载和更新说明。仅列出实际发布的版本，因此 Alpha 编号有间隔。
 
-点击版本号查看发行说明、桌面程序、扩展包和原始 SHA-256 清单。表中时间按各版本最早的 GitHub 发行记录列出，均为 UTC+8。这里只列有发行记录的版本，因此 Alpha 编号有间隔。
+## First release
 
-The Alpha and Beta 1–4 downloads were restored to this repository on 2026-12-28. GitHub shows the restoration date on these pages. Original filenames and file contents are preserved. The automatic source archives contain a historical download page.
+**OrcaView 于 2026 年 11 月 20 日 17:50:03（UTC+8）首次发布。** 首版为 [Alpha 24](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a24)。项目保留的原始 GitHub Release 编号为 `452511092`，其 `published_at` 为 `2026-11-20T09:50:03Z`。当日的发布检查还记录了对 Windows ZIP 文件头的匿名读取。
 
-全部 Alpha 与 Beta 1–4 的历史下载于 2026 年 12 月 28 日恢复到本仓库。GitHub 页面会显示本次恢复的时间。原附件文件名及内容保持不变，安装程序请从 **Assets** 下载。GitHub 自动生成的源码压缩包仅含历史下载页。
+**OrcaView first shipped as Alpha 24 on 20 November 2026 at 17:50:03 UTC+8.** The project retains the original GitHub release record, ID `452511092`, and a same-day check that read the Windows ZIP header without signing in.
+
+## GH Archive
+
+[GH Archive](https://www.gharchive.org/) 独立保存了后续版本 [Alpha 89](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0a89) 的公开发布事件，时间为 **2026 年 12 月 1 日 00:04:18（UTC+8）**。11 月 20 日的首发日期来自上方的 Alpha 24 原始记录。
+
+GH Archive independently recorded the later **Alpha 89** release at **00:04:18 UTC+8 on 1 December 2026**. The November first-release date comes from the Alpha 24 record above.
+
+1. [下载小时归档 · Download the hourly archive](https://data.gharchive.org/2026-11-30-16.json.gz)。解压后搜索事件编号 `21751198433`。Find that ID in the decompressed file and compare it with the [exact event line · 事件原文](records/21751198433.json).
+2. 核对仓库和事件字段。Check `repo.name = lightzfpwings/OrcaView`, `type = ReleaseEvent`, `public = true` and `payload.action = published`. [GitHub 事件说明 · Event fields](https://docs.github.com/en/rest/using-the-rest-api/github-event-types#releaseevent)
+3. 原始发布编号为 `463607641`，标签为 `v0.1.0a89`，UTC 时间为 `2026-11-30T16:04:18Z`。按文件名比对，全部 7 个附件的大小和 SHA-256 均与[恢复页的 GitHub 记录](https://api.github.com/repos/lightzfpwings/OrcaView/releases/500385430)一致。Compare `payload.release.assets` with the restored release's `assets` by filename. All seven sizes and SHA-256 digests match.
+
+## Restored downloads · 历史下载
+
+GitHub shows the date each download page went live in this repository. All 36 Alpha releases and Beta 1–4 were restored on 28 December 2026. Beta 5 and Beta 6 also appeared earlier on other release pages. The tables below retain the original times.<br>
+GitHub 显示当前下载页的发布时间。36 个 Alpha 版和 Beta 1 至 4 于 2026 年 12 月 28 日恢复下载。Beta 5 和 Beta 6 此前也有更早的发布记录。以下表格保留各版本的原始时间。原附件名称和内容均保留，安装程序请从 **Assets** 下载。
 
 ## Alpha
 
