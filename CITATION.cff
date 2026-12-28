@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "Please cite the exact version of OrcaView you used and include the release URL."
+type: software
+title: OrcaView
+authors:
+  - name: "lightzfpwings and OrcaView contributors"
+version: "0.1.0b11"
+date-released: "2026-12-25"
+license: MIT
+repository: "https://github.com/lightzfpwings/OrcaView/releases"
+url: "https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11"
+abstract: >-
+  OrcaView is a desktop application and command-line interface for ORCA quantum
+  chemistry. It links molecular structures and input settings to optimization
+  steps, source lines, molecular orbitals and spectra in calculation results.
+keywords:
+  - ORCA
+  - quantum chemistry
+  - computational chemistry
+  - molecular visualization
+  - molecular orbitals
+  - spectroscopy

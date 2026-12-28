@@ -1,0 +1,75 @@
+name: OrcaView release license
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  license:
+    if: github.event_name == 'release' && github.repository == 'lightzfpwings/OrcaView' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Retain the MIT notice on new OrcaView releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          endpoint="repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID"
+          gh api "$endpoint" > current.json
+          jq -e '(.draft == false) and (.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+((a|b|rc)[0-9]+)?$"))' current.json > /dev/null || exit 0
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/LICENSE?ref=main" > LICENSE
+          grep -Fxq "MIT License" LICENSE
+          grep -Fq "lightzfpwings and OrcaView contributors" LICENSE
+          if jq -e --rawfile notice LICENSE '(.body // "" | gsub("\r";"")) | contains($notice | rtrimstr("\n"))' current.json > /dev/null; then
+            exit 0
+          fi
+          cat > footer.md <<'NOTICE'
+          ---
+
+          **[OrcaView by lightzfpwings](https://github.com/lightzfpwings/OrcaView)** · [MIT License](https://github.com/lightzfpwings/OrcaView/blob/main/LICENSE)
+
+          The MIT License covers OrcaView's own software. Bundled third-party components retain their respective licenses.<br>
+          OrcaView 自有软件采用 MIT 许可。随附的第三方组件沿用各自的许可。
+
+          <details>
+          <summary>MIT License · 完整版权与许可声明</summary>
+
+          ```text
+          NOTICE
+          cat LICENSE >> footer.md
+          printf '%s\n\n%s\n' '```' '</details>' >> footer.md
+          jq --rawfile footer footer.md '{body: ((.body // "") + "\n\n" + ($footer | rtrimstr("\n")))}' current.json > patch.json
+          gh api "$endpoint" > latest.json
+          jq -e --slurpfile old current.json '(.draft == false) and (.tag_name == $old[0].tag_name) and (.body == $old[0].body)' latest.json > /dev/null
+          gh api --method PATCH "$endpoint" --input patch.json > result.json
+          jq -e --rawfile notice LICENSE '(.body | gsub("\r";"")) | contains($notice | rtrimstr("\n"))' result.json > /dev/null
+
+  verify:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check the license text on every software release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/LICENSE?ref=main" > LICENSE
+          grep -Fxq "MIT License" LICENSE
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          jq -e --rawfile notice LICENSE '
+            [ .[][] | select(.draft == false and (.tag_name | startswith("v"))) ]
+            | length > 0 and all(.[]; (.body // "" | gsub("\r";"")) | contains($notice | rtrimstr("\n")))
+          ' releases.json

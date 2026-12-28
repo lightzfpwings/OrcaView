@@ -1,29 +1,71 @@
-# OrcaView downloads
+<img align="right" src="images/orcaview.png" width="100" alt="OrcaView icon">
 
-OrcaView prepares molecular calculations and reads results from ORCA. This is the public release repository for the desktop application.
+# OrcaView by lightzfpwings
 
-**Beta 11 supports ORCA 6.1.1 and ORCA 7.0.0.** New and older unversioned projects default to 6.1.1. Choose **Target ORCA version** in Calculation settings or pass `--orca-version 7.0.0` on the command line. When running a calculation, select the executable from the matching ORCA installation.
+**Desktop GUI and command-line tools for ORCA quantum chemistry**<br>
+**ORCA 量子化学图形界面与命令行工具**
 
-**兼容性**　Beta 11 已用独立安装的 ORCA 6.1.1 和 7.0.0 验证。默认使用 6.1.1，可在计算设置或命令行选择 7.0.0。打开旧项目和读取已有结果时可继续使用原来的工作流程。
+Build a molecule, prepare an ORCA input file, and inspect the results in the same project. Select a point on the optimization curve to recover its geometry, energy and original log line. Explore molecular orbitals, electrostatic potential and spectra offline.
 
-**Opening files on Windows**　Right-click a supported file, choose **Open with → Choose another app**, browse to the extracted `OrcaView.exe` and choose **Always**. Windows remembers the choice for that extension. Beta 11 also protects source files when exporting from multi-file projects and checks the installation path again before replacing a portable copy. The macOS app is ad hoc signed and has not been notarized by Apple.
+从分子建模、生成 ORCA 输入文件到分析计算结果，都可以在同一个项目中完成。点击优化曲线上的一个点，就能找回该步的结构、能量和原始输出行。已有结果可在本地离线查看。
 
-**Windows 双击打开**　右键单击支持的文件，选择 **打开方式 → 选择其他应用**，找到解压后的 `OrcaView.exe`，选择 **始终**。每种扩展名可单独设置。Beta 11 还加强了多源文件项目的导出保护，并在替换便携版前再次核对安装位置。macOS 应用采用本地临时签名，未经 Apple 公证。
+[**Download Beta 11 · 下载**](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11) · [All releases · 历史版本](https://github.com/lightzfpwings/OrcaView/releases) · [Cite OrcaView · 引用](CITATION.cff) · [MIT License](LICENSE)
 
-**Windows 升级提示**　从 Beta 8 及更早版本升级时请先关闭其他 OrcaView 实例。本次升级仍由旧版更新器处理。如果提示新版已安装但旧程序被占用，退出全部实例并重新打开新版即可重试清理。请将个人项目和修改过的示例放在安装目录之外。
+This is the download and update repository for **[lightzfpwings/OrcaView](https://github.com/lightzfpwings/OrcaView)**. Other projects with the same name are maintained separately.<br>
+本项目由 **lightzfpwings** 维护，与其他账户下的同名项目相互独立。反馈问题或引用软件时，请注明仓库地址和完整版本号。
 
-| Platform | Beta 11 installer |
+## Download and install · 下载与安装
+
+**Beta 11** · `0.1.0b11` · 2026-12-25 · ORCA 6.1.1 and 7.0.0
+
+| Platform | Download | First launch · 首次使用 |
+| --- | --- | --- |
+| Windows x64 | [Portable ZIP](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-0.1.0b11-Windows-x64-portable.zip) | Extract into a dedicated folder and open `OrcaView.exe`. 解压到独立目录后启动。 |
+| macOS · Apple Silicon | [Disk image](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-0.1.0b11.macOS-arm64.dmg) | Drag `OrcaView.app` to Applications. 将应用拖入“应用程序”。 |
+| Linux x86-64 | [Portable tar.gz](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-0.1.0b11-Linux-x86_64.tar.gz) | Extract and run `./OrcaView` on a graphical desktop. 解压后在图形桌面环境下运行。 |
+
+[SHA-256 checksums · 校验文件](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/SHA256UMS.txt) · [Language pack · 中文等语言包](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-Extensions-01-Language-0.1.0b11.zip) · [Color pack · 元素配色包](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-Extensions-02-Color-0.1.0b11.zip)
+
+The desktop interface includes English. The optional language pack adds Simplified Chinese, Traditional Chinese, German and Japanese. The macOS app is ad hoc signed and has not been notarized by Apple.<br>
+默认界面为英文。可选语言包提供简体中文、繁体中文、德语和日语。macOS 应用采用本地临时签名，未经 Apple 公证。
+
+## Explore a calculation · 从结构到光谱
+
+| Electrostatic potential · 分子静电势 | Electronic circular dichroism · 电子圆二色谱 |
 | --- | --- |
-| macOS on Apple Silicon | [Disk image](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-0.1.0b11.macOS-arm64.dmg) |
-| Windows x64 | [Portable ZIP](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-0.1.0b11-Windows-x64-portable.zip) |
-| Linux x86-64 | [Portable tar.gz](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-0.1.0b11-Linux-x86_64.tar.gz) |
+| ![Electrostatic potential on the electron density surface of formaldehyde](images/formaldehyde-esp.png) | ![Electronic circular dichroism spectrum with individual transitions and a broadened curve](images/cd-spectrum.png) |
 
-Use **Help → Check for Updates…** to find available updates. The release includes the SHA-256 manifest and optional language and color extensions. Running calculations requires a separate ORCA installation. [Release notes and checksums](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11)
+- **Design and input · 建模与输入** — Edit structures in 2D and 3D, set the charge, spin multiplicity, method and basis set, then preview the ORCA input. 在二维与三维视图中编辑分子，设置电荷、自旋多重度、方法和基组，预览输入文件。
+- **Results · 结果分析** — Open an ORCA `.out` or `.log` file to inspect optimization steps, atomic charges and vibrational modes. 打开输出文件，逐步检查几何优化、原子电荷与振动模式。
+- **Orbitals and spectra · 轨道与光谱** — View molecular orbitals from Molden or Cube files. Plot IR, Raman, UV–Vis, ECD or NMR data and export figures. 从 Molden 或 Cube 文件查看分子轨道，绘制并导出红外、拉曼、紫外可见、圆二色谱与核磁共振图。
+- **Batch processing · 批处理** — Use the CLI for repeated input generation, local jobs and data export. 使用命令行批量生成输入、运行本地计算和导出结果。
 
-macOS builds through a55 use the DMG for manual installation. Windows builds through a42 use the portable ZIP for manual installation. Beta 6 installations on the former update feed can install Beta 7 first, then check for updates again to reach Beta 11.
+**Running calculations** requires a separate ORCA installation. New projects and older projects without a saved target default to ORCA 6.1.1. For ORCA 7.0.0, choose **Target ORCA version** in Calculation settings or pass `--orca-version 7.0.0` on the command line. Select the matching ORCA executable.<br>
+**运行计算** 需单独安装 ORCA。新建项目和未记录引擎版本的旧项目默认使用 ORCA 6.1.1。使用 7.0.0 时，请在计算设置或命令行选择相应版本并指定匹配的可执行文件。
 
-[Language pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-Extensions-01-Language-0.1.0b11.zip) · [Color pack](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-Extensions-02-Color-0.1.0b11.zip) · [SHA-256](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/SHA256UMS.txt)
+## File opening and updates · 打开文件与升级
 
-## Bundled dependencies
+**Windows** — Right-click a supported file, choose **Open with → Choose another app**, select the extracted `OrcaView.exe`, then choose **Always**. Windows remembers the choice for each extension.<br>
+右键单击支持的文件，选择 **打开方式 → 选择其他应用**，找到解压后的 `OrcaView.exe`，选择 **始终**。每种扩展名可单独设置。
 
-[Qt, Open Babel, and interpreter sources and notices](https://github.com/lightzfpwings/OrcaView/releases/tag/third-party-sources) · [FFmpeg and x264 sources and notices](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-ThirdParty-FFmpeg-0.1.0b11.zip)
+Use **Help → Check for Updates…**. Before updating, close other OrcaView windows and keep personal projects and modified examples outside the installation folder. Beta 11 protects source files when exporting from multi-file projects and rechecks the installation path before replacing a portable copy.<br>
+在 **帮助 → 检查更新…** 中升级。请先关闭其他实例，将个人项目和修改过的示例放在安装目录之外。从 Windows Beta 8 及更早版本升级时，若提示新版已安装但旧程序被占用，退出全部实例并重新打开新版即可重试清理。Beta 11 还加强了多源文件项目的导出保护和便携版安装路径检查。
+
+- Beta 6 on the former feed can install [Beta 7](https://github.com/lightzfpwings/OrcaView-Releases/releases/tag/v0.1.0b7) first, then check again. 使用旧更新地址的 Beta 6 请先安装 Beta 7，再检查更新。
+- For macOS through a55 and Windows through a42, install manually. macOS a55 及更早版本、Windows a42 及更早版本请手动安装。
+
+## Project history and citation · 项目沿革与引用
+
+This project released Alpha 24 on **2026-11-20**. The [Beta 5 archive](https://github.com/lightzfpwings/OrcaView-Releases/releases/tag/v0.1.0b5) dates to 2026-12-07. Use the [current release list](https://github.com/lightzfpwings/OrcaView/releases) for downloads.<br>
+本项目的 Alpha 24 发布于 2026 年 11 月 20 日。2026 年 12 月 7 日的 Beta 5 保留在兼容仓库中。请从当前仓库下载新版本。
+
+Please cite the version used in your work. 引用时请使用实际运行的版本及对应链接。
+
+> lightzfpwings and OrcaView contributors (2026). *OrcaView* (version 0.1.0b11) [Computer software]. [GitHub release](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11).
+
+## License · 许可
+
+Copyright (c) 2026 lightzfpwings and OrcaView contributors. OrcaView's own software is distributed under the [MIT License](LICENSE). Retain the copyright and permission notices in copies or substantial portions of the software. Bundled dependencies retain their own licenses. ORCA is distributed separately.<br>
+OrcaView 自有软件采用 [MIT 许可](LICENSE)。复制软件或其实质部分时请保留原版权和许可声明。随附的第三方组件沿用各自的许可。ORCA 计算引擎需另行获取。
+
+[Qt, Open Babel and interpreter sources and notices](https://github.com/lightzfpwings/OrcaView/releases/tag/third-party-sources) · [FFmpeg and x264 sources and notices](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/OrcaView-ThirdParty-FFmpeg-0.1.0b11.zip)
