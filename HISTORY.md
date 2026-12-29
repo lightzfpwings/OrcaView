@@ -29,7 +29,7 @@ Select a version for its installers and release notes. The dates below are the e
 
 | Version | Original release (UTC+8) | Highlights | Files |
 | --- | --- | --- | --- |
-| [0.1.0b11](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11) | 2026-12-25 13:24:11 | Opening files on Windows and protecting project files during export | [SHA-256](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/SHA256UMS.txt) |
+| [0.1.0b11](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11) | 2026-12-25 13:24:11 | Opening files on Windows and protecting project files during export · [Reproducibility data](https://doi.org/10.5281/zenodo.25721187) | [SHA-256](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b11/SHA256UMS.txt) |
 | [0.1.0b10](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b10) | 2026-12-13 13:04:33 | ORCA input, structure export and orbital analysis | [SHA-256](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b10/SHA256UMS.txt) |
 | [0.1.0b9](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b9) | 2026-12-12 10:55:02 | Windows updates and the Calculation menu | [SHA-256](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b9/SHA256UMS.txt) |
 | [0.1.0b8](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b8) | 2026-12-11 19:15:23 | Choosing between ORCA 6.1.1 and 7.0.0 | [SHA-256](https://github.com/lightzfpwings/OrcaView/releases/download/v0.1.0b8/SHA256UMS.txt) |

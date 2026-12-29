@@ -11,6 +11,8 @@
 > **First released on 20 November 2026 · OrcaView 于 2026 年 11 月 20 日首次发布**<br>
 > [Alpha 24 · 首发记录](HISTORY.md#first-release)　·　[GH Archive · Alpha 89 · 1 Dec 2026](HISTORY.md#gh-archive)　·　[原始归档](https://data.gharchive.org/2026-11-30-16.json.gz)　·　[中文核验](HISTORY.zh-CN.md#gh-archive)
 
+[![Zenodo DOI 10.5281/zenodo.25721187](https://zenodo.org/badge/DOI/10.5281/zenodo.25721187.svg)](https://doi.org/10.5281/zenodo.25721187)　**Beta 11 reproducibility data · 复现数据**
+
 ## Download and install · 下载与安装
 
 **[Beta 11](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11)**　`0.1.0b11`　·　25 Dec 2026　·　ORCA 6.1.1 / 7.0.0
@@ -61,6 +63,8 @@ Open `Examples/water-opt-freq.out` and select **E(SP)** to trace each energy to 
 
 **Cite the version you used · 请引用实际使用的版本**<br>
 lightzfpwings and OrcaView contributors (2026). *OrcaView* (0.1.0b11) [Computer software]. [GitHub release](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11). [Citation metadata](CITATION.cff)
+
+**Beta 11 dataset · 配套数据集**　[Zenodo](https://doi.org/10.5281/zenodo.25721187)　·　[BibTeX](https://zenodo.org/records/25721187/export/bibtex)　·　[All archive versions · 全部归档版本](https://doi.org/10.5281/zenodo.25721186)
 
 **lightzfpwings/OrcaView** is independent of other projects with the same name. 本项目与其他账户下的同名项目相互独立。
 

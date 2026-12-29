@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "Please cite the exact version of OrcaView you used and include the release URL."
+message: "Cite the software release you used. For the Beta 11 reproducibility data, also cite https://doi.org/10.5281/zenodo.25721187."
 type: software
 title: OrcaView
 authors:
@@ -20,3 +20,22 @@ keywords:
   - molecular visualization
   - molecular orbitals
   - spectroscopy
+references:
+  - type: data
+    title: "OrcaView: Reproducibility Archive, Verification Benchmarks, and Release Provenance Records"
+    authors:
+      - family-names: Zhang
+        given-names: Fupeng
+      - family-names: Guo
+        given-names: Zhengxiao
+    version: "0.1.0b11"
+    date-published: "2026-12-28"
+    year: 2026
+    publisher:
+      name: Zenodo
+    doi: "10.5281/zenodo.25721187"
+    url: "https://doi.org/10.5281/zenodo.25721187"
+    identifiers:
+      - type: doi
+        value: "10.5281/zenodo.25721186"
+        description: "Zenodo concept DOI for all versions of the reproducibility archive"

@@ -156,6 +156,12 @@ Beta 11 provides 101 command-line operations, including 49 preparation workflows
 
 > lightzfpwings and OrcaView contributors (2026). *OrcaView* (version 0.1.0b11) [Computer software]. [GitHub release](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11).
 
+**Beta 11 reproducibility data**　If you use the archived examples, verification benchmarks or release records, cite the dataset separately.
+
+> Zhang, F., & Guo, Z. (2026). *OrcaView: Reproducibility Archive, Verification Benchmarks, and Release Provenance Records* (0.1.0b11) [Data set]. Zenodo. [https://doi.org/10.5281/zenodo.25721187](https://doi.org/10.5281/zenodo.25721187)
+
+[Download BibTeX](https://zenodo.org/records/25721187/export/bibtex) · [Browse all archive versions](https://doi.org/10.5281/zenodo.25721186)
+
 [Report a problem](https://github.com/lightzfpwings/OrcaView/issues) with your platform, version, selected job or frame and a minimal example with private data removed. Include the relevant output lines if available.
 
 OrcaView’s own software uses the [MIT License](LICENSE). Keep the copyright and permission notices with copies or substantial portions. Bundled components retain their own licenses. ORCA is distributed separately.
