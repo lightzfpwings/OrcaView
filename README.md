@@ -64,6 +64,9 @@ Open `Examples/water-opt-freq.out` and select **E(SP)** to trace each energy to 
 **Cite the version you used · 请引用实际使用的版本**<br>
 lightzfpwings and OrcaView contributors (2026). *OrcaView* (0.1.0b11) [Computer software]. [GitHub release](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11). [Citation metadata](CITATION.cff)
 
+**ChemRxiv preprint · 预印本**<br>
+Zhang, F., & Guo, Z. (2026). *OrcaView: Linking ORCA Calculations to Molecular Geometries and Offline Wavefunction Analysis* (Version 1) [Preprint]. ChemRxiv. [10.26434/chemrxiv.15015339/v1](https://doi.org/10.26434/chemrxiv.15015339/v1)
+
 **Beta 11 dataset · 配套数据集**　[Zenodo](https://doi.org/10.5281/zenodo.25721187)　·　[BibTeX](https://zenodo.org/records/25721187/export/bibtex)　·　[All archive versions · 全部归档版本](https://doi.org/10.5281/zenodo.25721186)
 
 **lightzfpwings/OrcaView** is independent of other projects with the same name. 本项目与其他账户下的同名项目相互独立。

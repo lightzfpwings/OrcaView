@@ -39,3 +39,18 @@ references:
       - type: doi
         value: "10.5281/zenodo.25721186"
         description: "Zenodo concept DOI for all versions of the reproducibility archive"
+  - type: article
+    status: preprint
+    title: "OrcaView: Linking ORCA Calculations to Molecular Geometries and Offline Wavefunction Analysis"
+    authors:
+      - family-names: Zhang
+        given-names: Fupeng
+      - family-names: Guo
+        given-names: Zhengxiao
+    version: "1"
+    date-published: "2026-12-31"
+    year: 2026
+    publisher:
+      name: ChemRxiv
+    doi: "10.26434/chemrxiv.15015339/v1"
+    url: "https://doi.org/10.26434/chemrxiv.15015339/v1"

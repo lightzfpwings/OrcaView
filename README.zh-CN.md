@@ -156,6 +156,10 @@ Beta 11 有 101 个末级命令，其中包含 49 个工作流模板，涵盖扫
 
 > lightzfpwings and OrcaView contributors (2026). *OrcaView* (version 0.1.0b11) [Computer software]. [GitHub release](https://github.com/lightzfpwings/OrcaView/releases/tag/v0.1.0b11).
 
+**ChemRxiv 预印本**　介绍 OrcaView 的设计、计算流程或验证结果时，请引用这篇预印本。
+
+> Zhang, F., & Guo, Z. (2026). *OrcaView: Linking ORCA Calculations to Molecular Geometries and Offline Wavefunction Analysis* (Version 1) [Preprint]. ChemRxiv. [10.26434/chemrxiv.15015339/v1](https://doi.org/10.26434/chemrxiv.15015339/v1)
+
 **Beta 11 复现数据**　如果使用了归档中的算例、数值验证基准或发布记录，请另行引用以下数据集。
 
 > Zhang, F., & Guo, Z. (2026). *OrcaView: Reproducibility Archive, Verification Benchmarks, and Release Provenance Records* (0.1.0b11) [Data set]. Zenodo. [https://doi.org/10.5281/zenodo.25721187](https://doi.org/10.5281/zenodo.25721187)
